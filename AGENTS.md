@@ -20,3 +20,8 @@ Work only in this fork. Leave external firmware projects and existing ESP32Sim i
 - Run `cargo test --locked --workspace` in the public tree. Run fixture-dependent upstream tests separately in the complete development checkout. Keep the separate public history isolated from development history.
 - Audit all new reachable objects and commit metadata before publishing. Exclude private paths, credentials, generated configuration, firmware, ROMs, dumps and unlicensed media. Preserve notices. Use the supplied device diagnostic source and generated captures for public examples.
 - Keep the unofficial-project disclaimer in README.md. Follow ROADMAP.md and stop for milestone review.
+
+## Peripheral verification
+
+- Run the M3 pin tests and firmware WebSocket checks in docs/m3.md when changing LED, input, reset or WebSocket behavior. Preserve the existing ring message and the separate raw APA102 report.
+- Treat the one-second long press as a simulated-time notification. Preserve GPIO0 level across reset and sample straps only at power-on or hardware reset. Verify download mode with the real ROM and UART0 SYNC.

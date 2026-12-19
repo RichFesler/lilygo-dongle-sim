@@ -1,5 +1,5 @@
 //! LilyGO T-Dongle-S3. Fixed landscape glass, ST7735 and active-low backlight.
-use super::BoardModel;
+use super::{apa102::Apa102, BoardModel};
 use esp_soc::board::SpiPins;
 use esp_soc::devices::{DcsPanel, SpiBitBang};
 
@@ -16,6 +16,8 @@ pub struct DonglePins {
 pub struct TDongleS3 {
     key: &'static str,
     pins: DonglePins,
+    led: Apa102,
+    boot_down: bool,
     panel: DcsPanel,
     spi: SpiBitBang,
     reset: bool,
@@ -26,7 +28,7 @@ pub struct TDongleS3 {
 
 impl TDongleS3 {
     pub(super) fn new(key: &'static str, pins: DonglePins) -> Self {
-        Self { key, pins, panel: DcsPanel::st7735(),
+        Self { key, pins, led: Apa102::default(), boot_down: false, panel: DcsPanel::st7735(),
             spi: SpiBitBang::new(pins.tft_sclk, pins.tft_mosi, pins.tft_cs),
             reset: false, gpio_light: 0, pwm_light: None, version: 0 }
     }
@@ -65,12 +67,21 @@ impl TDongleS3 {
 
 impl BoardModel for TDongleS3 {
     fn name(&self) -> &'static str { self.key }
-    fn input_levels(&self) -> Vec<(u8, bool)> { vec![(self.pins.boot, true)] }
+    fn input_levels(&self) -> Vec<(u8, bool)> { vec![(self.pins.boot, !self.boot_down)] }
+    fn boot_button(&self) -> Option<(u8, bool)> { Some((self.pins.boot, self.boot_down)) }
+    fn host_gpio_input(&mut self, pin: u8, high: bool) {
+        if pin == self.pins.boot { self.boot_down = !high; }
+    }
+    fn leds(&self) -> Option<(&[[u8; 3]], u64)> { Some((&self.led.effective, self.led.updates)) }
+    fn apa102(&self) -> Option<([u8; 3], u8)> { Some((self.led.rgb, self.led.brightness)) }
     fn uses_spi_pins(&self) -> bool { true }
     fn spi_transfer_pins(&mut self, _: u8, routes: SpiPins, tx: &[u8], n: usize) -> Vec<u8> {
         let p = self.pins;
         if routes.sclk & (1 << p.tft_sclk) != 0 && routes.mosi & (1 << p.tft_mosi) != 0 && routes.cs & (1 << p.tft_cs) != 0 {
             for &b in tx { self.byte(b); }
+        }
+        if routes.sclk & (1 << p.led_clock) != 0 && routes.mosi & (1 << p.led_data) != 0 {
+            self.led.spi(tx);
         }
         vec![0xff; n]
     }
@@ -78,6 +89,8 @@ impl BoardModel for TDongleS3 {
     fn gpio_changes(&mut self, changes: &[(u8, bool)]) {
         for &(pin, high) in changes {
             let p = self.pins;
+            if pin == p.led_data { self.led.data(high); }
+            if pin == p.led_clock { self.led.clock(high); }
             if pin == p.tft_dc { self.panel.dc = high; }
             if pin == p.tft_reset {
                 if self.reset != high { continue; }
@@ -105,6 +118,9 @@ impl BoardModel for TDongleS3 {
         let high = |pin: u8| (output | !enabled) & (1u64 << pin) != 0;
         self.gpio_changes(&[(p.tft_reset, high(p.tft_reset)), (p.backlight, high(p.backlight)),
             (p.tft_cs, self.reset || high(p.tft_cs))]);
+        // GPIO changes are sorted by number. Sample the new data value if
+        // clock and data were driven by a single register write.
+        self.led.data(enabled & output & (1 << p.led_data) != 0);
         for &(pin, level) in changes {
             if pin != p.tft_reset && pin != p.backlight && pin != p.tft_cs {
                 self.gpio_changes(&[(pin, level)]);
@@ -131,6 +147,9 @@ impl BoardModel for TDongleS3 {
         let p = &self.panel;
         format!("[emu] ST7735 pixels={} madctl={:#04x} on={} inverted={} resets={} light={}/65535",
                 p.pixels_written, p.madctl, p.on, p.inverted, p.resets, self.light())
+            + &format!("\n[emu] APA102 rgb={:?} brightness={}/31 effective={:?} updates={} BOOT={}",
+                self.led.rgb, self.led.brightness, self.led.effective[0], self.led.updates,
+                if self.boot_down { "pressed" } else { "released" })
     }
     fn named_pin(&self, name: &str) -> Option<u8> {
         let p = self.pins;

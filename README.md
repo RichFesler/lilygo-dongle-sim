@@ -1,6 +1,6 @@
 # LilyGO Dongle Sim
 
-Run ESP32-S3 firmware for a LilyGO T-Dongle-S3 on a desktop and capture the ST7735 display as a PNG. The native Rust emulator models a 160 × 80 display, four orientations, active-low backlight PWM on GPIO38 and the released BOOT input. The provisional hardware profile uses 16 MiB flash and no PSRAM.
+Run ESP32-S3 firmware for a LilyGO T-Dongle-S3 on a desktop and capture the ST7735 display as a PNG. The native Rust emulator models a 160 × 80 display, four orientations, active-low backlight PWM on GPIO38, an APA102 RGB LED and active-low BOOT on GPIO0. The provisional hardware profile uses 16 MiB flash and no PSRAM.
 
 **Unofficial project.** LilyGO Dongle Sim is independent of LilyGO and Espressif Systems. Neither company sponsors, endorses or maintains this project.
 
@@ -47,7 +47,7 @@ doxygen Doxyfile
 
 The Python verifier needs ImageMagick's `convert`, the built firmware and ROM directory. It checks four rotations, intermediate brightness, darkness, restoration and reset. Doxygen generates `target/doxygen/index.html`.
 
-See the [hardware assessment](docs/assessment.md), [memory profile](docs/m1.md), [display captures](docs/m2.md), [roadmap](ROADMAP.md) and [publication notes](docs/publication.md). APA102 behavior, interactive BOOT controls and a dedicated device GUI are deferred.
+See the [hardware assessment](docs/assessment.md), [memory profile](docs/m1.md), [display captures](docs/m2.md), [roadmap](ROADMAP.md) and [publication notes](docs/publication.md). See [APA102 and BOOT](docs/m3.md) for the independent firmware, WebSocket protocol and download-mode checks. The dedicated device GUI is deferred to M4.
 
 ## License and attribution
 

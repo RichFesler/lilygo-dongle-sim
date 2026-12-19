@@ -11,6 +11,7 @@
 //! - `NoBoard` — a bare module: nothing on the pins (any ESP32-S3 firmware, console only)
 pub use esp_soc::board::{Board, BoardEdge, BoardModel, NoBoard, VirtualCycle};
 
+mod apa102;
 pub mod atech14;
 pub mod profile;
 pub mod t_dongle_s3;

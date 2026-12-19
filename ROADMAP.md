@@ -4,7 +4,7 @@
 - [x] M1. Register the native t-dongle-s3 hardware profile, GPIOs and memory overrides. Verify idle BOOT, ROM boot, Hello World and reboot. See [M1 checks](docs/m1.md).
 - [x] M2. Render the ST7735 in all four orientations and model active-low GPIO38 PWM. See [display diagnostics and captures](docs/m2.md).
 - [x] M2.1. Rename the executable and prepare the [audited public source history](docs/publication.md) with separate M1 and M2 tags.
-- [ ] M3. Verify APA102 colors and brightness, BOOT press, hold and release, and reset behavior.
+- [x] M3. Verify [APA102 and BOOT](docs/m3.md), WebSocket state, long presses, held reset, UART download SYNC and flash recovery.
 - [ ] M4. Exercise a dedicated native browser view including reconnect and input cancellation.
 - [ ] M5. Compare authorized firmware copies with the surrogate for rendering, Wi-Fi, HTTPS, NTP and forwarded HTTP. Record checksums and redacted results.
 - [ ] M6. Test flash lifetime, NVS, provisioning and OTA on disposable images. Document unsupported paths.

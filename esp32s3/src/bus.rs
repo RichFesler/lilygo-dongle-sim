@@ -68,6 +68,8 @@ pub struct SocBus {
     pub irq_dirty: bool,
     /// A UART interrupt enable was written: its level is presented after the delivery latency (see `periph_write_inner`).
     ena_latency: esp_periph::uart::EnaLatency,
+    /// An explicit host strap value takes precedence until BOOT is driven again.
+    pub(crate) strap_override: bool,
     /// GPIO edges for observers, while one wants them: (cycle, pin, level)
     pub gpio_events: Option<Vec<(u64, u8, bool)>>,
     pub debug: esp_soc::DebugFlags,
@@ -153,7 +155,7 @@ impl SocBus {
     pub fn new(flash_size: usize, psram_size: usize, mac: [u8; 6]) -> Self { Self::with_sizes(flash_size, psram_size, mac) }
     pub fn with_sizes(flash_size: usize, psram_size: usize, mac: [u8; 6]) -> Self {
         let bus_uninit = SocBus {
-            ble: Default::default(),
+            ble: Default::default(), strap_override: false,
             sram: vec![0; SRAM_SIZE], irom: vec![0; (IROM_MASK_HIGH - IROM_MASK_LOW) as usize], drom: vec![0; (DROM_MASK_HIGH - DROM_MASK_LOW) as usize],
             rtc_fast: vec![0; 8192], rtc_slow: vec![0; 8192], flash: vec![0xff; flash_size], psram: vec![0; psram_size],
             mmu: [MMU_INVALID; MMU_ENTRIES], periph: Peripherals::new(mac), board: Box::new(crate::board::Atech14::new()), uart_pins: false, cycles: 0, last_fault: None, spi2_dma_fault: None, irq_dirty: false, ena_latency: Default::default(), gpio_events: None, debug: Default::default(), board_edges: true,
@@ -299,8 +301,24 @@ impl SocBus {
         for bus in &mut self.periph.i2c { bus.clear_devices(); }
     }
 
+    /// ESP32-S3 TRM v1.8 §6, GPIO_STRAP_REG (IDF 4.4 / 5.5 gpio_reg.h).
+    /// GPIO46 (bit 2) floats low on the dongle. GPIO0 (bit 3) selects SPI
+    /// flash when released and joint USB/UART download when grounded.
+    pub(crate) fn sample_boot_button(&mut self) {
+        if self.strap_override { return; }
+        if let Some((_, pressed)) = self.board.boot_button() {
+            let strap = &mut self.periph.gpio.strap;
+            *strap = (*strap & !0x0c) | if pressed { 0 } else { 8 };
+        }
+    }
+
     /// Attach fresh peripheral-side devices and restore the levels driven by the persistent board.
     pub fn attach_board_devices(&mut self) {
+        self.sample_boot_button();
+        self.reattach_board_devices();
+    }
+
+    pub(crate) fn reattach_board_devices(&mut self) {
         if self.board.uses_gpio_waveform() {
             self.board.gpio_waveform_at(self.cycles, esp_soc::pins::ChipPins::S3.routes(&self.periph.gpio, &self.periph.io_mux));
         }

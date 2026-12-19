@@ -124,6 +124,12 @@ pub trait BoardModel {
     /// GPIO edges due by the last advance, including synchronous output responses.
     /// GPIO reads drain these even without elapsed cycles; retain future edges until due.
     fn take_edges(&mut self) -> Vec<BoardEdge> { Vec::new() }
+    /// Raw RGB and 5-bit global brightness for boards with a single APA102.
+    fn apa102(&self) -> Option<([u8; 3], u8)> { None }
+    /// Physical active-low BOOT pin and whether its switch is closed.
+    fn boot_button(&self) -> Option<(u8, bool)> { None }
+    /// Remember an externally driven input across peripheral reattachment.
+    fn host_gpio_input(&mut self, _pin: u8, _high: bool) {}
     /// A pin by the name scripts and the UI use (`btn1`, `sw`, ...).
     fn named_pin(&self, _name: &str) -> Option<u8> { None }
     /// The rotary encoder's (CLK, DT) pins, if there is one.

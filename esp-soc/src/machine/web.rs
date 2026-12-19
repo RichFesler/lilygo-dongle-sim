@@ -7,6 +7,14 @@ fn leds_json(leds: &[[u8; 3]]) -> String {
     leds.iter().map(|c| format!("[{},{},{}]", c[0], c[1], c[2])).collect::<Vec<_>>().join(",")
 }
 
+fn apa_message(rgb: [u8; 3], brightness: u8) -> String {
+    format!(r#"{{"t":"apa102","rgb":{rgb:?},"brightness":{brightness}}}"#)
+}
+
+fn boot_message(pin: u8, event: &str, down: bool, long: bool, ms: u64) -> String {
+    format!(r#"{{"t":"boot","pin":{pin},"event":"{event}","pressed":{down},"long":{long},"ms":{ms}}}"#)
+}
+
 fn display_message(width: u32, height: u32, pixels: &[u16]) -> Vec<u8> {
     let mut message = Vec::with_capacity(5 + pixels.len() * 2);
     message.extend_from_slice(&[1, width as u8, (width >> 8) as u8, height as u8, (height >> 8) as u8]);
@@ -22,6 +30,37 @@ fn camera_message(rgb: &[u8]) -> Vec<u8> {
 }
 
 impl<S: Soc> Machine<S> {
+    pub(super) fn web_button_changed(&mut self, pin: u8, from_web: bool) {
+        if self.bus.board_ref().boot_button().is_some_and(|(boot, _)| boot == pin) {
+            self.ws.boot.from_web = from_web;
+            self.sync_web_boot();
+        }
+    }
+
+    // Keep physical GPIO timing independent of the UI's one-second gesture.
+    // Also check the threshold on release between two publication intervals.
+    fn sync_web_boot(&mut self) {
+        let Some(w) = &self.web else { return };
+        let Some((pin, down)) = self.bus.board_ref().boot_button() else { return };
+        let now = self.bus.cycles();
+        let b = &mut self.ws.boot;
+        if let Some(start) = b.pressed_at {
+            let elapsed = now.saturating_sub(start);
+            let ms = elapsed / (S::CPU_HZ / 1000);
+            if !b.long && elapsed >= S::CPU_HZ {
+                b.long = true;
+                w.send_text(&boot_message(pin, "long", true, true, ms));
+            }
+            if !down {
+                w.send_text(&boot_message(pin, "release", false, b.long, ms));
+                *b = WebBoot::default();
+            }
+        } else if down {
+            b.pressed_at = Some(now);
+            w.send_text(&boot_message(pin, "press", true, false, 0));
+        }
+    }
+
     // ------------------------------------------------------------------ web UI
     /// Send display / audio / ring updates to the browser (called ~50x per emulated second).
     pub(super) fn web_push(&mut self) {
@@ -39,6 +78,7 @@ impl<S: Soc> Machine<S> {
             self.rt.log_last = Some(now); self.rt.log_insns = (i0, i1);
         }
         let Some(w) = self.web.clone() else { return };
+        self.sync_web_boot();
         self.drain_console();
         let board = self.bus.board_ref();
         let ver = board.display_version();
@@ -87,6 +127,7 @@ impl<S: Soc> Machine<S> {
         let board = self.bus.board_ref();
         if let Some((leds, updates)) = board.leds() { if updates != self.ws.ring_updates {
             self.ws.ring_updates = updates;
+            if let Some((rgb, level)) = board.apa102() { w.send_text(&apa_message(rgb, level)); }
             w.send_text(&format!("{{\"t\":\"ring\",\"leds\":[{}]}}", leds_json(leds)));
         } }
         // snapshot for late-joining clients: backlog, frame, ring
@@ -99,6 +140,11 @@ impl<S: Soc> Machine<S> {
             if let Some((w_, h_, px, _)) = board.display() { hello.push(frame(2, &display_message(w_, h_, &px))); }
             if let Some(rgb) = board.camera_preview(320, 240) { hello.push(frame(2, &camera_message(&rgb))); }
             if let Some((leds, _)) = board.leds() { hello.push(frame(1, format!("{{\"t\":\"ring\",\"leds\":[{}]}}", leds_json(leds)).as_bytes())); }
+            if let Some((rgb, level)) = board.apa102() { hello.push(frame(1, apa_message(rgb, level).as_bytes())); }
+            if let Some((pin, down)) = board.boot_button() {
+                let ms = self.ws.boot.pressed_at.map_or(0, |c| self.bus.cycles().saturating_sub(c) / (S::CPU_HZ / 1000));
+                hello.push(frame(1, boot_message(pin, "state", down, self.ws.boot.long, ms).as_bytes()));
+            }
             for (id, leds, _) in board.led_grids() { hello.push(frame(1, format!("{{\"t\":\"grid\",\"id\":\"{}\",\"leds\":[{}]}}", id, leds_json(leds)).as_bytes())); }
             w.set_hello(hello);
         }
@@ -137,8 +183,17 @@ impl<S: Soc> Machine<S> {
             let field = |key| message.get(key).and_then(Json::scalar_text);
             let t = field("t").unwrap_or_default();
             match t.as_str() {
-                "btn" => { let pin: u8 = field("pin").and_then(|x| x.parse().ok()).unwrap_or(0); let v = field("v").unwrap_or_default() == "1";
-                           self.bus.gpio_set_input(pin, !v); *self.bus.irq_dirty() = true; }
+                "btn" => {
+                    let pin = field("pin").and_then(|x| x.parse::<u8>().ok());
+                    let value = field("v");
+                    // An invalid pin must never accidentally ground the dongle's boot strap.
+                    if self.bus.board_ref().boot_button().is_some() && (pin.is_none() || !matches!(value.as_deref(), Some("0" | "1"))) { continue; }
+                    let pin = pin.unwrap_or(0);
+                    let high = value.as_deref() != Some("1");
+                    self.bus.gpio_set_input(pin, high);
+                    *self.bus.irq_dirty() = true;
+                    self.web_button_changed(pin, true);
+                }
                 "knobpress" => { let v = field("v").unwrap_or_default() == "1"; if let Some(sw) = self.bus.board_ref().named_pin("sw") { self.bus.gpio_set_input(sw, !v); *self.bus.irq_dirty() = true; } }
                 "knob" => {
                     // Bound each browser message to about one second of encoder motion.
@@ -186,6 +241,13 @@ impl<S: Soc> Machine<S> {
                 "touch" => { let x: u16 = field("x").and_then(|v| v.parse().ok()).unwrap_or(0); let y: u16 = field("y").and_then(|v| v.parse().ok()).unwrap_or(0);
                              let down = field("down").unwrap_or_default() == "1"; self.bus.touch_input(x, y, down); }
                 _ => {}
+            }
+        }
+        if self.ws.boot.from_web && w.needs_hello() && w.clients() == 0 {
+            if let Some((pin, true)) = self.bus.board_ref().boot_button() {
+                self.bus.gpio_set_input(pin, true);
+                *self.bus.irq_dirty() = true;
+                self.web_button_changed(pin, false);
             }
         }
     }
