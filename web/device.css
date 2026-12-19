@@ -258,3 +258,10 @@ button[aria-pressed='true']:not(#boot) {
     height: 36vh;
   }
 }
+
+#device.no-lcd :is(#bezel, canvas) {
+  display: none;
+}
+#profile {
+  max-width: 100%;
+}

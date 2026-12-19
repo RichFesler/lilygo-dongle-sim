@@ -1,6 +1,6 @@
 # LilyGO Dongle Sim
 
-Run ESP32-S3 firmware for a LilyGO T-Dongle-S3 on a desktop and capture the ST7735 display as a PNG. The native Rust emulator models a 160 × 80 display, four orientations, active-low backlight PWM on GPIO38, an APA102 RGB LED and active-low BOOT on GPIO0. The provisional hardware profile uses 16 MiB flash and no PSRAM.
+Develop and test LilyGO T-Dongle-S3 firmware on your desktop. The native emulator runs ESP32-S3 firmware while your browser shows the live 160 × 80 TFT, APA102 RGB LED and serial output. Hold BOOT, reset the board or cycle power to see how your code responds.
 
 **Unofficial project.** LilyGO Dongle Sim is independent of LilyGO and Espressif Systems. Neither company sponsors, endorses or maintains this project.
 
@@ -22,9 +22,9 @@ cargo build --release --locked --bin lilygo-dongle-sim
 
 The executable retains upstream chip and board defaults. Pass `--board t-dongle-s3` to select the dongle. Omitting it selects Atech14. Use `--flash-mb` and `--psram-mb` to override either memory size.
 
-## Run the browser interface
+## Try the interactive firmware demo
 
-Install PlatformIO Core. Provide a local ESP32-S3 ROM directory through `ESP32SIM_ROM_DIR` or use the included download script, which verifies the Espressif archive and file hashes. The script requires curl and a SHA-256 utility.
+Install PlatformIO Core to build the demo. Provide a local ESP32-S3 ROM directory through `ESP32SIM_ROM_DIR` or use the included download script, which verifies the Espressif archive and file hashes. The script requires curl and a SHA-256 utility.
 
 ```sh
 tools/fetch-rom-elfs.sh roms
@@ -33,12 +33,40 @@ pio run -d examples/dongle-display -e gui
 F=examples/dongle-display/.pio/build/gui
 ./target/release/lilygo-dongle-sim --board t-dongle-s3 --boot rom \
   --bootloader "$F/bootloader.bin" --ptable "$F/partitions.bin" \
+  --app "$F/firmware.bin" --console uart0 --no-dump --web 8080 --web-dir web \
+  --web-compatible t-dongle-s3-plus --web-compatible t-dongle-s3-no-lcd
+```
+
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080/). Press BOOT to rotate the live test pattern. The LED turns amber while held and returns to green on release. Stop with Ctrl+C. Profile changes require [explicit firmware compatibility and matching flash capacity](docs/m4.md).
+
+## Develop with your own firmware
+
+Build a trusted ESP32-S3 application for the selected board. The simulator supports host networking. For a standard layout with the application at 0x10000, set `F` to your build output directory and adjust the filenames as needed.
+
+```sh
+F=/path/to/your/build
+./target/release/lilygo-dongle-sim --board t-dongle-s3 --boot rom \
+  --bootloader "$F/bootloader.bin" --ptable "$F/partitions.bin" \
   --app "$F/firmware.bin" --console uart0 --no-dump --web 8080 --web-dir web
 ```
 
-Open [http://127.0.0.1:8080](http://127.0.0.1:8080/). Press BOOT to rotate the live test pattern. The LED turns amber while held and returns to green on release. Stop with Ctrl+C. Profile changes require [explicit firmware compatibility and matching memory](docs/m4.md).
+1. Open [the device interface](http://127.0.0.1:8080/) and follow startup messages in the serial console. Select USB if your firmware logs there.
+2. Exercise short and long BOOT presses. Enlarge the display to inspect rotation, clipping and backlight changes. Compare LED colors with your firmware's log messages.
+3. Use Reset to repeat startup with the loaded image. After editing your code, stop the process, rebuild and rerun the command to load the new image. The browser reconnects automatically.
 
-## Capture a display diagnostic
+### LilyGO hardware profiles
+
+| Board | `--board` key | Flash | PSRAM | Display |
+| --- | --- | --- | --- | --- |
+| T-Dongle-S3 | `t-dongle-s3` | 16 MiB | None | ST7735 |
+| T-Dongle-S3 without LCD | `t-dongle-s3-no-lcd` | 16 MiB | None | None |
+| T-Dongle-S3 Plus | `t-dongle-s3-plus` | 16 MiB | 8 MiB | ST7735 |
+
+The browser selector lists only these [LilyGO profiles](docs/hardware.md). Atech14 remains available through the CLI. Add `--web-compatible KEY` only for additional boards your firmware supports. Switching restarts the guest and retains its current flash and NVS in memory. Stopping the process discards in-memory writes.
+
+## Optional PNG diagnostics and regression tests
+
+Use `--tft-png` to save the display at a repeatable point in simulated time for a visual comparison or automated test. This example runs the display diagnostic for one simulated second without opening a browser.
 
 ```sh
 pio run -d examples/dongle-display
@@ -49,9 +77,9 @@ F=examples/dongle-display/.pio/build/dongle
   --tft-png target/display.png --no-dump
 ```
 
-Use your own bootloader, partition table and application in the same command for a compatible firmware layout. Run only firmware you trust. The simulator supports host networking.
-
 ## Verify
+
+Run the [browser interaction suite](docs/m4.md#reproduce-the-browser-checks) to check live device controls and profile changes. The optional Python regression test below uses the display diagnostic built in the preceding section.
 
 ```sh
 cargo test --locked --workspace

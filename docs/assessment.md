@@ -1,6 +1,6 @@
 # LilyGO Dongle Sim technical assessment
 
-See [M2 display diagnostics](m2.md) for the ST7735, PWM checks and captures.
+The native emulator runs firmware and streams device state to the [browser development interface](m4.md). Use the [M4.1 hardware profiles](hardware.md) to select a target and [optional display diagnostics](m2.md) to compare rendered pixels.
 
 See [M1 hardware profiles and native boot](m1.md) for the implemented profile and verification procedure. The assessment below records the original design.
 
@@ -49,4 +49,4 @@ With isolated Rust 1.100.1, `cargo test --locked --offline -p esp-soc --lib` pas
 
 ## Browser verification
 
-The [M4 browser checks](m4.md) use the native server and independent diagnostics. The public workspace passed 1,073 release tests, including the default Atech14 configuration, rejected profile changes and a guest flash marker retained across two resets. Matching memory and a declared target are required for switching. A successful reboot does not establish product firmware compatibility.
+The [M4 browser checks](m4.md) use the native server and independent diagnostics. The public workspace passed 1,074 release tests, including the default Atech14 configuration, rejected profile changes and a guest flash marker retained across two resets. Matching flash capacity and a declared [LilyGO target](hardware.md) are required for switching. A successful reboot does not establish product firmware compatibility.

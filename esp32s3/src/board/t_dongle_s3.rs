@@ -16,6 +16,8 @@ pub struct DonglePins {
 pub struct TDongleS3 {
     key: &'static str,
     pins: DonglePins,
+    lcd: bool,
+    plus: bool,
     led: Apa102,
     boot_down: bool,
     panel: DcsPanel,
@@ -27,8 +29,8 @@ pub struct TDongleS3 {
 }
 
 impl TDongleS3 {
-    pub(super) fn new(key: &'static str, pins: DonglePins) -> Self {
-        Self { key, pins, led: Apa102::default(), boot_down: false, panel: DcsPanel::st7735(),
+    pub(super) fn new(key: &'static str, pins: DonglePins, lcd: bool, plus: bool) -> Self {
+        Self { key, pins, lcd, plus, led: Apa102::default(), boot_down: false, panel: DcsPanel::st7735(),
             spi: SpiBitBang::new(pins.tft_sclk, pins.tft_mosi, pins.tft_cs),
             reset: false, gpio_light: 0, pwm_light: None, version: 0 }
     }
@@ -77,7 +79,7 @@ impl BoardModel for TDongleS3 {
     fn uses_spi_pins(&self) -> bool { true }
     fn spi_transfer_pins(&mut self, _: u8, routes: SpiPins, tx: &[u8], n: usize) -> Vec<u8> {
         let p = self.pins;
-        if routes.sclk & (1 << p.tft_sclk) != 0 && routes.mosi & (1 << p.tft_mosi) != 0 && routes.cs & (1 << p.tft_cs) != 0 {
+        if self.lcd && routes.sclk & (1 << p.tft_sclk) != 0 && routes.mosi & (1 << p.tft_mosi) != 0 && routes.cs & (1 << p.tft_cs) != 0 {
             for &b in tx { self.byte(b); }
         }
         if routes.sclk & (1 << p.led_clock) != 0 && routes.mosi & (1 << p.led_data) != 0 {
@@ -91,6 +93,7 @@ impl BoardModel for TDongleS3 {
             let p = self.pins;
             if pin == p.led_data { self.led.data(high); }
             if pin == p.led_clock { self.led.clock(high); }
+            if !self.lcd { continue; }
             if pin == p.tft_dc { self.panel.dc = high; }
             if pin == p.tft_reset {
                 if self.reset != high { continue; }
@@ -129,34 +132,44 @@ impl BoardModel for TDongleS3 {
     }
 
     fn advance_inputs_with_clock(&mut self, _: u64, clock: &dyn Fn(u8) -> Option<(f64, u32)>) {
+        if !self.lcd { return; }
         let old = self.light();
         self.pwm_light = clock(self.pins.backlight).map(|(_, duty)| u16::MAX - duty.min(65535) as u16);
         if self.light() != old { self.version = self.version.wrapping_add(1); }
     }
 
     fn display(&self) -> Option<(u32, u32, Vec<u16>, u64)> {
+        if !self.lcd { return None; }
         Some((WIDTH as u32, HEIGHT as u32, self.frame(), self.version))
     }
     fn display_version(&self) -> u64 { self.version }
     fn display_frames(&self) -> u64 { self.panel.frames }
     fn display_quiet_push(&self) -> bool { true }
     fn gram(&self) -> Option<(Vec<u16>, usize, usize)> {
+        if !self.lcd { return None; }
         Some((self.panel.gram.clone(), self.panel.cols, self.panel.rows))
     }
     fn report(&self) -> String {
         let p = &self.panel;
-        format!("[emu] ST7735 pixels={} madctl={:#04x} on={} inverted={} resets={} light={}/65535",
-                p.pixels_written, p.madctl, p.on, p.inverted, p.resets, self.light())
-            + &format!("\n[emu] APA102 rgb={:?} brightness={}/31 effective={:?} updates={} BOOT={}",
+        let screen = if self.lcd { format!("[emu] ST7735 pixels={} madctl={:#04x} on={} inverted={} resets={} light={}/65535",
+                p.pixels_written, p.madctl, p.on, p.inverted, p.resets, self.light()) } else { "[emu] No LCD".into() };
+        screen + &format!("\n[emu] APA102 rgb={:?} brightness={}/31 effective={:?} updates={} BOOT={}",
                 self.led.rgb, self.led.brightness, self.led.effective[0], self.led.updates,
                 if self.boot_down { "pressed" } else { "released" })
     }
     fn named_pin(&self, name: &str) -> Option<u8> {
         let p = self.pins;
         Some(match name {
-            "boot" => p.boot, "tft_reset" => p.tft_reset, "tft_dc" => p.tft_dc,
+            "boot" => p.boot, "led_clock" => p.led_clock, "led_data" => p.led_data,
+            "sd_clk" => 12, "sd_cmd" => 16, "sd_d0" => 14, "sd_d1" => 17,
+            "sd_d2" => 21, "sd_d3" => 18,
+            "pdm_clk" if self.plus => 9, "pdm_data" if self.plus => 8,
+            "ir_tx" if self.plus => 7,
+            _ if !self.lcd => return None,
+            "qwiic_tx" => 43, "qwiic_rx" => 44,
+            "tft_reset" => p.tft_reset, "tft_dc" => p.tft_dc,
             "tft_mosi" => p.tft_mosi, "tft_cs" => p.tft_cs, "tft_sclk" => p.tft_sclk,
-            "backlight" => p.backlight, "led_clock" => p.led_clock, "led_data" => p.led_data,
+            "backlight" => p.backlight,
             _ => return None,
         })
     }

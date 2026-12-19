@@ -136,8 +136,11 @@ power.onclick = () => {
 };
 reset.onclick = () => send({ t: 'reset' });
 
+let profiles = new Map();
 function updateProfile() {
-  const dongle = board === 't-dongle-s3';
+  const dongle = profiles.has(board);
+  const noLcd = profiles.get(board)?.lcd === false;
+  device.classList.toggle('no-lcd', noLcd);
   const legacy = board === 'atech14';
   device.hidden = Boolean(board && !dongle && !legacy);
   device.classList.toggle('legacy', legacy);
@@ -148,7 +151,7 @@ function updateProfile() {
   reset.disabled = !controls || !powered;
   profile.disabled = reset.disabled || !profile.options.length;
   profile.value = board || '';
-  zoom.disabled = !dongle;
+  zoom.disabled = !dongle || noLcd;
   notice.hidden = !device.hidden;
   notice.textContent = device.hidden ? 'Serial only · ' + board : '';
   if (!powered || !dongle) {
@@ -191,14 +194,23 @@ function connect() {
     if (msg.t === 'serial') append(msg.data, msg.src);
     if (msg.t === 'board') {
       board = msg.name;
+      panel.clearRect(0, 0, 160, 80);
+      byId('led').style.fill = 'black';
       statusLine.textContent = 'Connected';
       statusLine.classList.add('online');
       setZoom(false);
       updateProfile();
     }
     if (msg.t === 'profiles') {
+      profiles = new Map(
+        msg.items
+          .filter((item) => item.key.startsWith('t-dongle-'))
+          .map((item) => [item.key, item]),
+      );
       profile.replaceChildren(
-        ...msg.items.map((item) => new Option(item.model, item.key)),
+        ...Array.from(profiles.values()).map(
+          (item) => new Option(item.model, item.key),
+        ),
       );
       updateProfile();
     }
@@ -211,7 +223,7 @@ function connect() {
       controls = msg.enabled;
       updateProfile();
     }
-    if (!powered || board !== 't-dongle-s3') return;
+    if (!powered || !profiles.has(board)) return;
     // The ring report already includes the APA102 global brightness.
     if (msg.t === 'ring' && msg.leds[0])
       byId('led').style.fill = 'rgb(' + msg.leds[0].join(',') + ')';
@@ -224,6 +236,7 @@ function connect() {
   socket.onclose = () => {
     board = null;
     powered = controls = false;
+    profiles.clear();
     profile.replaceChildren();
     updateProfile();
     device.classList.remove('down', 'long');

@@ -1,11 +1,13 @@
 // Node 22+, Chrome and ImageMagick. Run from the project root with port 8080 free.
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdtempSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import assert from 'node:assert/strict';
+const guiPort = process.env.GUI_PORT || '8080';
 const dir = mkdtempSync(join(tmpdir(), 'm4chrome-'));
 const chrome = spawn(process.env.CHROME || 'google-chrome', [
   '--headless',
@@ -79,7 +81,12 @@ try {
         : 'examples/dongle-' + name + '/.pio/build/dongle/';
     const extra =
       name === 'gui'
-        ? ['--web-compatible', 'atech14', '--flash-mb', '16', '--psram-mb', '0']
+        ? [
+            '--web-compatible',
+            't-dongle-s3-plus',
+            '--web-compatible',
+            't-dongle-s3-no-lcd',
+          ]
         : [];
     emu = spawn('target/release/lilygo-dongle-sim', [
       ...extra,
@@ -91,7 +98,7 @@ try {
       '--console',
       'uart0',
       '--web',
-      '8080',
+      guiPort,
       '--max-seconds',
       '45',
       '--bootloader',
@@ -107,7 +114,7 @@ try {
     await until(() => log.includes('board UI'));
   }
   await start('display');
-  await call('Page.navigate', { url: 'http://127.0.0.1:8080/' });
+  await call('Page.navigate', { url: 'http://127.0.0.1:' + guiPort + '/' });
   await sleep(300);
   await wait('board==="t-dongle-s3"');
   for (let angle of [0, 90, 180, 270]) {
@@ -127,7 +134,11 @@ try {
     assert(Buffer.from(px).equals(ref), 'pixels ' + angle);
     console.log('verified', angle);
     if (!angle) {
-      assert(await js('profile.options.length===2 && profile.value===board'));
+      assert(
+        await js(
+          'profile.options.length===3 && !profiles.has("atech14") && profile.value===board',
+        ),
+      );
       await js('zoom.click();collapse.click()');
       assert(await js('log.hidden && panel.canvas.offsetWidth===800'));
       await js('zoom.click();collapse.click()');
@@ -144,7 +155,7 @@ try {
     console.log(marker, red);
   }
   await js(
-    'window.confirm=()=>true;profile.value="atech14";profile.onchange()',
+    'window.confirm=()=>true;profile.value="t-dongle-s3-plus";profile.onchange()',
   );
   await wait(
     'notice.textContent.includes("--web-compatible") && board==="t-dongle-s3"',
@@ -194,7 +205,7 @@ try {
   }
   console.log('keyboard OK');
   // A second WS connection must not keep the first client's BOOT grounded.
-  const observer = new WebSocket('ws://127.0.0.1:8080/ws');
+  const observer = new WebSocket('ws://127.0.0.1:' + guiPort + '/ws');
   let released = false;
   observer.onmessage = ({ data }) => {
     if (typeof data === 'string' && JSON.parse(data).event === 'release')
@@ -234,19 +245,30 @@ try {
   await sleep(200);
   await shot('m4');
   await js(
-    'window.confirm=()=>true;profile.value="atech14";profile.onchange()',
+    'window.confirm=()=>true;profile.value="t-dongle-s3-plus";profile.onchange()',
   );
   await wait(
-    'board==="atech14" && boot.disabled && log.textContent.split("Press BOOT").length>=3',
+    'board==="t-dongle-s3-plus" && !boot.disabled && !zoom.disabled && log.textContent.split("Press BOOT").length>=3',
   );
+  await wait('panel.getImageData(0,0,1,1).data[0]===255');
+  await js('profile.value="t-dongle-s3-no-lcd";profile.onchange()');
+  await wait(
+    'board==="t-dongle-s3-no-lcd" && !boot.disabled && zoom.disabled && panel.canvas.offsetWidth===0 && log.textContent.split("Press BOOT").length>=4',
+  );
+  await js('press("headless")');
+  await wait(
+    'device.classList.contains("down") && byId("led").style.fill==="rgb(255, 152, 32)"',
+  );
+  await js('release()');
+  await wait('!device.classList.contains("down")');
   await js('profile.value="t-dongle-s3";profile.onchange()');
   await wait(
-    'board==="t-dongle-s3" && !boot.disabled && log.textContent.split("Press BOOT").length>=4',
+    'board==="t-dongle-s3" && !boot.disabled && panel.canvas.offsetWidth>0 && log.textContent.split("Press BOOT").length>=5',
   );
   console.log('profile restart round trip');
 } finally {
   emu?.kill();
   ws?.close();
   if (chrome.exitCode === null && chrome.kill()) await once(chrome, 'exit');
-  rmSync(dir, { recursive: true, force: true, maxRetries: 4 });
+  await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
 }

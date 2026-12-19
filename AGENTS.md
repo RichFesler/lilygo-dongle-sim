@@ -29,3 +29,4 @@ Work only in this fork. Leave external firmware projects and existing ESP32Sim i
 ## Browser device view
 
 Keep web/ self-contained. Follow docs/m4.md to verify both diagnostics, reconnect, input cancellation and mobile sizing. Use native panel pixels and effective LED colors. Gate GPIO input on the connected board identity.
+Keep Atech14 in the emulator and out of the LilyGO selector. Require manufacturer evidence for new profiles and distinguish optional peripherals from simulated functions in docs/hardware.md.
