@@ -60,11 +60,15 @@ try {
       throw Error('Waiting for ' + s, { cause: error });
     }
   };
-  const shot = async (name) =>
+  const shot = async (name) => {
+    // Show the latest firmware response even after a viewport resize or restart.
+    await js('log.scrollTop = log.scrollHeight');
+    await sleep(50);
     writeFileSync(
       'target/' + name + '.png',
       Buffer.from((await call('Page.captureScreenshot')).data, 'base64'),
     );
+  };
   const resize = (width, height) =>
     call('Emulation.setDeviceMetricsOverride', {
       width,
@@ -74,7 +78,7 @@ try {
     });
   await call('Runtime.enable');
   await resize(1200, 960);
-  async function start(name) {
+  async function start(name, boardKey = 't-dongle-s3') {
     const f =
       name === 'gui'
         ? 'examples/dongle-display/.pio/build/gui/'
@@ -91,7 +95,7 @@ try {
     emu = spawn('target/release/lilygo-dongle-sim', [
       ...extra,
       '--board',
-      't-dongle-s3',
+      boardKey,
       '--boot',
       'rom',
       '--no-dump',
@@ -251,6 +255,15 @@ try {
     'board==="t-dongle-s3-plus" && !boot.disabled && !zoom.disabled && log.textContent.split("Press BOOT").length>=3',
   );
   await wait('panel.getImageData(0,0,1,1).data[0]===255');
+  await mouse('mousePressed');
+  await wait(
+    'log.textContent.includes("FRAME 90") && device.classList.contains("down") && byId("led").style.fill==="rgb(255, 152, 32)"',
+  );
+  await wait('log.textContent.includes("FRAME 90") && panel.getImageData(0,0,1,1).data[0]===255');
+  await sleep(200);
+  await shot('m41-plus');
+  await mouse('mouseReleased');
+  await wait('!device.classList.contains("down")');
   await js('profile.value="t-dongle-s3-no-lcd";profile.onchange()');
   await wait(
     'board==="t-dongle-s3-no-lcd" && !boot.disabled && zoom.disabled && panel.canvas.offsetWidth===0 && log.textContent.split("Press BOOT").length>=4',
@@ -266,6 +279,22 @@ try {
     'board==="t-dongle-s3" && !boot.disabled && panel.canvas.offsetWidth>0 && log.textContent.split("Press BOOT").length>=5',
   );
   console.log('profile restart round trip');
+
+  // Use the IO sketch so the screenless console shows actual button and LED events.
+  emu.kill();
+  await wait('statusLine.textContent==="Reconnecting"');
+  await start('io', 't-dongle-s3-no-lcd');
+  await wait(
+    'profile.value==="t-dongle-s3-no-lcd" && log.textContent.includes("IO READY") && panel.canvas.offsetWidth===0',
+  );
+  await mouse('mousePressed');
+  await wait('log.textContent.includes("BUTTON PRESS")');
+  await mouse('mouseReleased');
+  await wait(
+    'log.textContent.includes("BUTTON RELEASE") && byId("led").style.fill==="rgb(0, 255, 0)"',
+  );
+  await shot('m41-no-lcd');
+  console.log('captured all three LilyGO profiles');
 } finally {
   emu?.kill();
   ws?.close();

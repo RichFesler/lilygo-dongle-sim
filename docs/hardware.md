@@ -10,7 +10,23 @@ Reviewed the public product listings, hardware drawings, examples and revision h
 | t-dongle-s3-no-lcd | [Without LCD](https://lilygo.cc/products/t-dongle-s3), [factory example](https://github.com/Xinyuan-LilyGO/T-Dongle-S3/blob/6fecd40f85932b16801742b4344a41e76c60a06b/examples/factory_no_screen/factory_no_screen.ino) | ESP32-S3 | 16 / 0 MiB | Absent | APA102, BOOT, TF. No connector revision assumed |
 | t-dongle-s3-plus | [Plus](https://wiki.lilygo.cc/products/t-dongle-series/t-dongle-s3-plus/), [V1.0 schematic](https://github.com/Xinyuan-LilyGO/T-Dongle-S3/blob/6fecd40f85932b16801742b4344a41e76c60a06b/schematic/T-Dongle-S3-Plus.pdf) | ESP32-S3 | 16 / 8 MiB OPI | Same ST7735 | Standard features plus PDM microphone and IR emitter |
 
-All three have one dual-core Xtensa LX7 SoC, 512 KiB internal SRAM, quad SPI flash, USB-A, 2.4 GHz Wi-Fi and BLE hardware. The emulator implements the M4 display, backlight, APA102 and BOOT functions where fitted. TF, QWIIC, IR and microphone names describe routing. The profiles add no sensor, audio capture, IR transmission, RF antenna or BLE simulation.
+All three have one dual-core Xtensa LX7 SoC, 512 KiB internal SRAM, quad SPI flash, USB-A, 2.4 GHz Wi-Fi and BLE hardware. These are hardware specifications. The table below defines what firmware can exercise in the simulator.
+
+## Peripheral support in M4.1
+
+| Feature | Coverage | What you can verify |
+| --- | --- | --- |
+| ST7735 and GPIO38 | Modeled on standard and Plus | Check pixel writes, clipping, four orientations, reset, blanking and PWM brightness. The screenless board ignores panel writes and has no framebuffer. Optical calibration requires hardware. |
+| APA102 and GPIO0 | Modeled on all three | Check BGR order, global brightness, active-low BOOT, long press and ROM strap sampling. The browser releases a held button when its controlling socket disconnects. |
+| Serial and USB | Output console | Inspect UART0, UART1, UART2 and USB logs. Reconnect restores UART0 and USB history only. The console does not validate physical USB enumeration or host interoperability. |
+| TF / microSD | Pin assignments only | Inspect SDMMC routing. These S3 profiles supply no virtual card, filesystem or removable media events. |
+| QWIIC | TX/RX assignments on standard and Plus | Inspect UART pin assignments. External devices, pull-ups and sensor responses require separate modeling. The screenless connector is unconfirmed. |
+| Plus microphone and IR | Pin assignments only | Inspect PDM clock/data and IR TX GPIO activity. No acoustic input, microphone sample stream or optical IR link is provided by the profile. |
+| Plus security option | Unmodeled | The optional ATECC508A has no simulated I²C responses or key storage. |
+| Flash and PSRAM | In-process memory | Inspect selected capacities and retain flash across supported restarts. PSRAM is volatile. Guest writes do not persist across process exits. |
+| Wireless | Upstream networking available | The profiles do not simulate RF propagation or antenna differences. M4.1 makes no product-level Wi-Fi or BLE compatibility claim. |
+
+The [browser controls](m4.md) exercise guest firmware. In particular, the demo rotates the display on BOOT because its firmware handles GPIO0. Other applications may respond differently.
 
 ### GPIO numbers
 

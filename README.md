@@ -1,12 +1,18 @@
 # LilyGO Dongle Sim
 
-Develop and test LilyGO T-Dongle-S3 firmware on your desktop. The native emulator runs ESP32-S3 firmware while your browser shows the live 160 × 80 TFT, APA102 RGB LED and serial output. Hold BOOT, reset the board or cycle power to see how your code responds.
+Develop and test LilyGO T-Dongle-S3 firmware on your desktop. The native emulator runs ESP32-S3 firmware. Watch the APA102 RGB LED and serial output in your browser, along with the live 160 × 80 TFT on display-equipped models. Hold BOOT, reset the board or cycle power to see how your code responds.
 
 **Unofficial project.** LilyGO Dongle Sim is independent of LilyGO and Espressif Systems. Neither company sponsors, endorses or maintains this project.
 
 ![Live T-Dongle-S3 display, APA102 and UART0 in Chrome](docs/evidence/dongle-m4/desktop.png)
 
 [Mobile view](docs/evidence/dongle-m4/mobile.png) · [Controls, profile switching and verification](docs/m4.md)
+
+| S3 without LCD · BOOT events in UART0 | S3 Plus · BOOT held, display rotated |
+| --- | --- |
+| [![Screenless S3 running the LED and button diagnostic](docs/evidence/dongle-m4/no-lcd.png)](docs/evidence/dongle-m4/no-lcd.png) | [![S3 Plus with amber LED and rotated test pattern](docs/evidence/dongle-m4/plus.png)](docs/evidence/dongle-m4/plus.png) |
+
+The standard S3 and Plus screenshots show the same demo at different points in the button sequence. The screenless S3 runs the [LED and BOOT diagnostic](docs/m3.md).
 
 ## Build
 
@@ -63,6 +69,14 @@ F=/path/to/your/build
 | T-Dongle-S3 Plus | `t-dongle-s3-plus` | 16 MiB | 8 MiB | ST7735 |
 
 The browser selector lists only these [LilyGO profiles](docs/hardware.md). Atech14 remains available through the CLI. Add `--web-compatible KEY` only for additional boards your firmware supports. Switching restarts the guest and retains its current flash and NVS in memory. Stopping the process discards in-memory writes.
+
+### Peripheral support in M4.1
+
+- **Interactive** — All three profiles support BOOT press, hold and release, APA102 color and brightness, and serial output. The two LCD models also support four display orientations and backlight PWM.
+- **Pin assignments only** — The TF slot has no simulated card. QWIIC has no attached sensor. The Plus exposes microphone and IR pins without microphone samples or infrared transmission.
+- **Outside this release** — The optional ATECC508A security chip and antenna behavior are unmodeled. Product networking and BLE compatibility remain unverified.
+
+See the [peripheral support table](docs/hardware.md#peripheral-support-in-m41) for test boundaries and GPIO details.
 
 ## Optional PNG diagnostics and regression tests
 
