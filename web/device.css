@@ -1,0 +1,260 @@
+:root {
+  color-scheme: dark;
+  font:
+    15px system-ui,
+    sans-serif;
+  background: #101316;
+  color: #eef3f5;
+  --mint: #72ebca;
+  --line: #30373e;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+main {
+  width: min(960px, 94%);
+  margin: clamp(16px, 4vh, 48px) auto;
+}
+header,
+.toolbar,
+h1,
+h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+header {
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+h1,
+h2 {
+  margin: 0;
+  font-weight: 600;
+}
+h1 {
+  font-size: clamp(16px, 3vw, 23px);
+  letter-spacing: -0.035em;
+}
+h1 svg {
+  width: 1.5em;
+}
+h2 {
+  margin-right: auto;
+  font-size: 15px;
+}
+h2 span {
+  color: var(--mint);
+  font: bold 19px monospace;
+}
+output,
+label {
+  color: #b6c0c9;
+  font-size: 13px;
+}
+output::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 7px;
+}
+.online {
+  color: var(--mint);
+}
+section {
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  margin-bottom: 20px;
+}
+.toolbar {
+  padding: 14px 20px;
+  background: #1b2026;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+button,
+select {
+  font: 500 13px system-ui;
+  border: 1px solid #414850;
+  background: #262c33;
+  border-radius: 7px;
+  padding: 7px 12px;
+  color: inherit;
+  cursor: pointer;
+}
+select {
+  background: #12161a;
+}
+button:hover,
+select:hover {
+  border-color: #91a4ab;
+}
+:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.bench {
+  background: radial-gradient(#30373d 1px, transparent 1px) center / 18px 18px
+    #171b20;
+}
+#notice {
+  text-align: center;
+  padding: 1rem;
+  color: #ced8dd;
+}
+#device {
+  position: relative;
+  max-width: 900px;
+  margin: auto;
+  user-select: none;
+}
+#device svg {
+  display: block;
+  width: 100%;
+  filter: drop-shadow(0 10px 9px #0005);
+}
+canvas {
+  position: absolute;
+  left: 28.055556%;
+  top: 22.142857%;
+  width: 43.333333%;
+  height: 55.714286%;
+  image-rendering: pixelated;
+  background: black;
+}
+#boot {
+  position: absolute;
+  left: 86.94444%;
+  top: 52.5%;
+  transform: translate(-50%, -50%);
+  width: max(44px, 10%);
+  height: max(44px, 20%);
+  padding: 0;
+  border: none;
+  background: transparent;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+#boot:disabled {
+  cursor: default;
+}
+#switch {
+  fill: #151515;
+}
+#device:has(#boot:enabled:hover) #switch {
+  stroke: var(--mint);
+}
+#device.down #switch {
+  fill: var(--mint);
+  stroke: #102425;
+}
+#device.long #switch {
+  stroke: white;
+  stroke-width: 2;
+}
+.console {
+  background: #0a0e11;
+}
+#log {
+  margin: 0;
+  padding: 16px 20px;
+  color: #c0d2d8;
+  font:
+    13px/1.65 ui-monospace,
+    monospace;
+  height: clamp(180px, 28vh, 420px);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-color: #44505a transparent;
+}
+#log:empty::before {
+  content: 'Waiting for serial output…';
+  color: #85939e;
+}
+@media (max-width: 540px) {
+  .toolbar,
+  header,
+  h1,
+  h2 {
+    gap: 7px;
+  }
+  .toolbar,
+  #log {
+    padding: 12px;
+  }
+  button,
+  select {
+    padding: 7px;
+  }
+  label,
+  output {
+    font-size: 12px;
+  }
+  h2 {
+    font-size: 14px;
+  }
+  #log {
+    height: 42vh;
+    font-size: 12px;
+  }
+}
+.controls {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+button:disabled,
+select:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+button[aria-pressed='true']:not(#boot) {
+  color: var(--mint);
+}
+#device:is(.enlarged, .legacy) :is(svg, button) {
+  display: none;
+}
+#device:is(.enlarged, .legacy) canvas {
+  position: static;
+  display: block;
+  width: 94%;
+  max-width: 800px;
+  height: auto;
+  margin: 5% auto;
+  box-shadow: 0 0 0 6px #080a0c;
+}
+@media (max-width: 720px) {
+  .controls {
+    width: 100%;
+    margin: 5px 0 0;
+  }
+  .controls button {
+    flex: auto;
+  }
+  .console .toolbar button {
+    font-size: 12px;
+  }
+  .console h2 {
+    width: 100%;
+  }
+}
+@media (max-width: 420px) {
+  .console .toolbar {
+    gap: 5px;
+  }
+  .console :is(button, select) {
+    font-size: 12px;
+    padding: 6px;
+  }
+  #log {
+    height: 36vh;
+  }
+}

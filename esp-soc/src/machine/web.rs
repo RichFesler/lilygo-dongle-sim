@@ -136,6 +136,10 @@ impl<S: Soc> Machine<S> {
             hello.push(frame(1, format!("{{\"t\":\"serial\",\"src\":\"uart0\",\"data\":\"{}\"}}", json_escape(&String::from_utf8_lossy(&self.console.uart0))).as_bytes()));
             hello.push(frame(1, format!("{{\"t\":\"serial\",\"src\":\"usb\",\"data\":\"{}\"}}", json_escape(&String::from_utf8_lossy(&self.console.usb))).as_bytes()));
             hello.push(frame(1, format!("{{\"t\":\"board\",\"name\":\"{}\",\"chip\":\"{}\"}}", board.name(), S::NAME).as_bytes()));
+            if let Some(profiles) = &self.web_profiles {
+                hello.push(frame(1, profiles.registry.as_bytes()));
+                hello.push(frame(1, self.power_message().as_bytes()));
+            }
             if self.net_tap.as_ref().is_some_and(|t| t.lock().unwrap().live_enabled()) { hello.push(frame(1, b"{\"t\":\"netmon\",\"linktype\":1}")); }
             if let Some((w_, h_, px, _)) = board.display() { hello.push(frame(2, &display_message(w_, h_, &px))); }
             if let Some(rgb) = board.camera_preview(320, 240) { hello.push(frame(2, &camera_message(&rgb))); }
@@ -162,7 +166,21 @@ impl<S: Soc> Machine<S> {
 
     // Host input is accepted at run boundaries without advancing device time. The periodic
     // poll remains necessary for native callers that run continuously rather than in slices.
+    fn power_message(&self) -> String {
+        format!(r#"{{"t":"power","on":{},"enabled":{}}}"#, !self.web_off, self.web_restart)
+    }
+
     pub(super) fn web_poll_input(&mut self) {
+        self.poll_controls();
+        // Stop simulated time and CPU execution together. Keep the native server
+        // available for a new tab to power the machine back on.
+        while self.web_off {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            self.poll_controls();
+        }
+    }
+
+    fn poll_controls(&mut self) {
         self.poll_camera_input();
         let Some(w) = self.web.clone() else { return };
         use crate::json::{parse_json, Json};
@@ -182,7 +200,52 @@ impl<S: Soc> Machine<S> {
             let Ok(message) = parse_json(&m) else { continue };
             let field = |key| message.get(key).and_then(Json::scalar_text);
             let t = field("t").unwrap_or_default();
+            if self.web_off && t != "power" { continue; }
             match t.as_str() {
+                "power" if self.web_restart && self.web_profiles.is_some() => {
+                    match field("v").as_deref() {
+                        Some("0") if !self.web_off => {
+                            if let Some((pin, true)) = self.bus.board_ref().boot_button() {
+                                self.bus.gpio_set_input(pin, true);
+                                self.web_button_changed(pin, false);
+                            }
+                            self.web_off = true;
+                        }
+                        Some("1") if self.web_off => {
+                            self.web_off = false;
+                            self.button_reset = true;
+                            self.bus.request_reset(esp_periph::RST_POWERON);
+                            *self.bus.irq_dirty() = true;
+                        }
+                        _ => continue,
+                    }
+                    w.send_text(&self.power_message());
+                    self.web_push();
+                }
+                "profile" if self.web_restart => {
+                    let Some(profiles) = &self.web_profiles else { continue };
+                    let key = field("key").unwrap_or_default();
+                    if key == self.bus.board_ref().name() { continue; }
+                    if let Err(reason) = (profiles.switch)(&mut self.bus, &key) {
+                        w.send_text(&format!(r#"{{"t":"profile-error","message":"{}"}}"#, json_escape(reason)));
+                        continue;
+                    }
+                    self.ws.boot = Default::default();
+                    self.ws.push_interval = 0;
+                    self.ws.px_sent = u64::MAX;
+                    self.ws.ring_updates = u64::MAX;
+                    self.button_reset = true;
+                    self.bus.request_reset(esp_periph::RST_POWERON);
+                    *self.bus.irq_dirty() = true;
+                    w.send_text(&format!(r#"{{"t":"board","name":"{}","chip":"{}"}}"#, self.bus.board_ref().name(), S::NAME));
+                    self.web_push();
+                }
+                "device-boot" => {
+                    let Some((pin, _)) = self.bus.board_ref().boot_button() else { continue };
+                    self.bus.gpio_set_input(pin, field("v").as_deref() != Some("1"));
+                    *self.bus.irq_dirty() = true;
+                    self.web_button_changed(pin, true);
+                }
                 "btn" => {
                     let pin = field("pin").and_then(|x| x.parse::<u8>().ok());
                     let value = field("v");

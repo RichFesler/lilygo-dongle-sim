@@ -20,6 +20,7 @@ impl Client {
 }
 
 pub struct Shared {
+    boot_owner: Option<std::net::SocketAddr>,
     /// queue mode (the wasm build): messages go to `outbox` for the JS glue instead of to sockets
     pub queue: bool,
     pub outbox: VecDeque<(u8, Vec<u8>)>,
@@ -79,7 +80,7 @@ impl WebServer {
     pub fn start(port: u16, web_dir: String) -> std::io::Result<WebServer> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
         let port = listener.local_addr()?.port();
-        let shared = Arc::new(Mutex::new(Shared { queue: false, outbox: VecDeque::new(), clients: Vec::new(), incoming: VecDeque::new(), incoming_bin: VecDeque::new(), web_dir, hello: Vec::new() }));
+        let shared = Arc::new(Mutex::new(Shared { boot_owner: None, queue: false, outbox: VecDeque::new(), clients: Vec::new(), incoming: VecDeque::new(), incoming_bin: VecDeque::new(), web_dir, hello: Vec::new() }));
         let s2 = shared.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -92,7 +93,7 @@ impl WebServer {
     /// A server with no sockets: everything sent is queued for whoever drains `take_outbox`
     /// (the wasm glue), and input arrives through `push_incoming*`. Same protocol, no transport.
     pub fn queued() -> WebServer {
-        WebServer { shared: Arc::new(Mutex::new(Shared { queue: true, outbox: VecDeque::new(), clients: Vec::new(), incoming: VecDeque::new(), incoming_bin: VecDeque::new(), web_dir: String::new(), hello: Vec::new() })), port: 0 }
+        WebServer { shared: Arc::new(Mutex::new(Shared { boot_owner: None, queue: true, outbox: VecDeque::new(), clients: Vec::new(), incoming: VecDeque::new(), incoming_bin: VecDeque::new(), web_dir: String::new(), hello: Vec::new() })), port: 0 }
     }
     pub fn send_text(&self, s: &str) { self.emit(1, s.as_bytes()); }
     pub fn send_binary(&self, d: &[u8]) { self.emit(2, d); }
@@ -215,6 +216,7 @@ fn handle_client(mut stream: TcpStream, shared: Arc<Mutex<Shared>>) {
     });
     // read loop
     // A TCP read may have included the first frame after the HTTP head.
+    let peer = stream.peer_addr().ok();
     let mut input = req[head_end..].chain(&mut stream);
     let mut read_exact = |n: usize| -> Option<Vec<u8>> { let mut v = vec![0u8; n]; input.read_exact(&mut v).ok()?; Some(v) };
     while let Some(h) = read_exact(2) {
@@ -229,13 +231,28 @@ fn handle_client(mut stream: TcpStream, shared: Arc<Mutex<Shared>>) {
         match op {
             8 => break,
             9 => { if tx.send(frame(10, &data)).is_err() { break; } }
-            1 => { shared.lock().unwrap().incoming.push_back(String::from_utf8_lossy(&data).to_string()); }
+            1 => {
+                let message = String::from_utf8_lossy(&data).to_string();
+                let mut sh = shared.lock().unwrap();
+                if json_str(&message, "t").as_deref() == Some("device-boot") {
+                    match json_str(&message, "v").as_deref() {
+                        Some("1") if sh.boot_owner.is_none() => sh.boot_owner = peer,
+                        Some("0") if sh.boot_owner == peer => sh.boot_owner = None,
+                        _ => continue,
+                    }
+                }
+                sh.incoming.push_back(message);
+            }
             2 => { let mut sh = shared.lock().unwrap(); if sh.incoming_bin.len() < 4 { sh.incoming_bin.push_back(data); } }
             _ => {}
         }
     }
     let mut sh = shared.lock().unwrap();
     let me = stream.peer_addr().ok();
+    if sh.boot_owner == me && me.is_some() {
+        sh.boot_owner = None;
+        sh.incoming.push_back(r#"{"t":"device-boot","v":0}"#.into());
+    }
     sh.clients.retain(|c| c.peer != me);
 }
 

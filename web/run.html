@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LilyGO Dongle Sim</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="device.css">
+<script defer src="device.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#72ebca"/><path d="M5 17h6l3-9 4 16 3-9h6" fill="none" stroke="#102425" stroke-width="2.5" stroke-linejoin="round"/></svg>LilyGO Dongle Sim</h1>
+    <output id="status">Connecting</output>
+  </header>
+  <section class="bench" aria-label="Device">
+    <div class="toolbar">
+      <label for="profile">Hardware profile</label>
+      <select id="profile" disabled></select>
+      <div class="controls">
+        <button id="zoom" aria-pressed="false">Enlarge display</button>
+        <button id="reset" disabled>Reset</button>
+        <button id="power" disabled>Power off</button>
+      </div>
+    </div>
+    <p id="notice" role="status" hidden></p>
+    <div id="device">
+      <svg viewBox="0 0 360 140" aria-hidden="true">
+        <rect x="17" y="44" width="65" height="52" rx="3" fill="#b8bdc4" stroke="#787d84"/>
+        <path fill="#4b5056" d="M28 52h12v12H28zM28 76h12v12H28z"/>
+        <path fill="#969ca4" d="M68 44h7v52h-7z"/>
+        <rect x="74" y="23" width="268" height="94" rx="10" fill="#292b2e" stroke="#555"/>
+        <rect x="95" y="27" width="168" height="86" rx="4" fill="#111" stroke="#454545"/>
+        <circle cx="282" cy="47" r="5.5" fill="#141618"/>
+        <circle id="led" cx="282" cy="47" r="4"/>
+        <rect id="switch" x="300" y="65" rx="3" width="26" height="17" stroke="#737373"/>
+        <text x="313" y="94" text-anchor="middle" font-size="8" fill="#ccc">BOOT</text>
+      </svg>
+      <canvas width="160" height="80" aria-label="Live ST7735 display"></canvas>
+      <button id="boot" aria-label="BOOT" title="Hold with pointer, Space or Enter" disabled></button>
+    </div>
+  </section>
+  <section class="console" aria-label="Serial console">
+    <div class="toolbar">
+      <h2><span aria-hidden="true">›_</span> Serial console</h2>
+      <select id="source" aria-label="Serial port">
+        <option value="uart0">UART0</option>
+        <option value="usb">USB</option>
+        <option value="uart1">UART1</option>
+        <option value="uart2">UART2</option>
+      </select>
+      <button id="collapse" aria-controls="log" aria-expanded="true">Collapse</button>
+      <button id="pause">Pause</button>
+      <button id="clear">Clear</button>
+    </div>
+    <pre tabindex="0" id="log" aria-label="Serial output"></pre>
+  </section>
+</main>
+</body>
+</html>

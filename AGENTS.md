@@ -25,3 +25,7 @@ Work only in this fork. Leave external firmware projects and existing ESP32Sim i
 
 - Run the M3 pin tests and firmware WebSocket checks in docs/m3.md when changing LED, input, reset or WebSocket behavior. Preserve the existing ring message and the separate raw APA102 report.
 - Treat the one-second long press as a simulated-time notification. Preserve GPIO0 level across reset and sample straps only at power-on or hardware reset. Verify download mode with the real ROM and UART0 SYNC.
+
+## Browser device view
+
+Keep web/ self-contained. Follow docs/m4.md to verify both diagnostics, reconnect, input cancellation and mobile sizing. Use native panel pixels and effective LED colors. Gate GPIO input on the connected board identity.

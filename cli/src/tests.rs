@@ -257,3 +257,31 @@ fn unselected_s3_still_uses_atech14() {
     assert_eq!(m.bus.board.name(), "atech14");
     assert_eq!((m.bus.flash.len(), m.bus.psram.len()), (8 << 20, 2 << 20));
 }
+
+#[test]
+fn web_switch_retains_guest_flash_and_rejects_unsafe_transitions() {
+    for (extra, allowed) in [
+        ("--flash-mb 16 --psram-mb 0", false),
+        ("--web-compatible atech14", false),
+        ("--web-compatible atech14 --flash-mb 16 --psram-mb 0", true),
+    ] {
+        let args = format!("sim --board t-dongle-s3 --web 8080 --app diagnostic.bin {extra}");
+        let opts = parse(&args.split_whitespace().map(String::from).collect::<Vec<_>>(), "s3");
+        let mut m = setup_s3(&opts);
+        m.bus.flash[0x9000] = 42;
+        let switch = &m.web_profiles.as_ref().unwrap().switch;
+        assert!(switch(&mut m.bus, "atech14").is_err());
+        m.bus.flash[0x10000..0x10004].copy_from_slice(&[0xe9, 5, 2, 0x40]);
+        m.bus.flash[0x1000c..0x1000e].copy_from_slice(&[9, 0]);
+        assert!(switch(&mut m.bus, "invalid").is_err());
+        assert_eq!(switch(&mut m.bus, "atech14").is_ok(), allowed);
+        if allowed {
+            m.bus.reboot([0; 6]);
+            assert_eq!(m.bus.board.name(), "atech14");
+            switch(&mut m.bus, "t-dongle-s3").unwrap();
+            m.bus.reboot([0; 6]);
+        }
+        assert_eq!(m.bus.board.name(), "t-dongle-s3");
+        assert_eq!(m.bus.flash[0x9000], 42);
+    }
+}

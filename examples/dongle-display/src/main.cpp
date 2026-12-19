@@ -1,6 +1,9 @@
 // Standalone LilyGO display probe. Arduino-ESP32 2.0.17, no display library.
 #include <Arduino.h>
 #include <SPI.h>
+#ifdef GUI_DEMO
+#include "../../dongle-io/src/pixel.h"
+#endif
 
 constexpr int rst=1, dc=2, mosi=3, cs=4, clk=5, bl=38, channel=3;
 SPIClass lcd(FSPI);
@@ -72,11 +75,41 @@ void setup() {
     ledcSetup(channel,1000,8);
     ledcAttachPin(bl,channel);
     ledcWrite(channel,0);
+#ifdef GUI_DEMO
+    pinMode(clockPin, OUTPUT);
+    digitalWrite(clockPin, LOW);
+    pinMode(dataPin, OUTPUT);
+    pinMode(bootPin, INPUT_PULLUP);
+    Serial.println("T-Dongle-S3  /  ST7735 160 x 80");
+    draw(0);
+    pixel(54,207,117,31);
+    Serial.println("Press BOOT to rotate the display");
+#else
     for (int q=0; q<4; ++q) { draw(q); delay(1000); }
     ledcWrite(channel,128); Serial.println("HALF"); delay(1000);
     ledcWrite(channel,255); Serial.println("DARK"); delay(1000);
     ledcWrite(channel,0); Serial.println("RESTORED"); delay(1000);
     digitalWrite(rst,LOW); delay(20); digitalWrite(rst,HIGH);
     Serial.println("RESET");
+#endif
 }
-void loop() { delay(1000); }
+void loop() {
+#ifdef GUI_DEMO
+    static int q=0;
+    static bool pressed=false;
+    bool down = digitalRead(bootPin) == LOW;
+    if (down != pressed) {
+        pressed = down;
+        if (down) {
+            pixel(255,152,32,31);
+            q = (q+1)%4;
+            draw(q);
+        } else {
+            pixel(54,207,117,31);
+        }
+    }
+    delay(10);
+#else
+    delay(1000);
+#endif
+}

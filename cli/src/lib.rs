@@ -36,6 +36,7 @@ fn help(chip: &str, code: i32) -> ! {
     eprintln!("  --script F            host actions at emulated times (button presses, touches, serial input, stop)");
     eprintln!("  --tft-png F, --wav F  save the display / the audio at the end of the run");
     eprintln!("  --mic-wav [PORT:]F    play a 16-bit PCM WAV once into I2S RX (default controller 0), resampled");
+    eprintln!("  --web-compatible KEY  declare another S3 profile compatible with this firmware (repeatable)");
     eprintln!("  --web PORT            serve the board UI at http://127.0.0.1:PORT/ in real time");
     eprintln!("  --elf F               symbols for logs, traces and profiles (repeatable)");
     eprintln!("  --trace-fn PREFIX, --break PC, --watch ADDR, --peek ADDR,N, --profile, --vcd F, --debug AREAS, --no-jit");
@@ -129,6 +130,7 @@ pub struct Opts {
     /// `--imu-motion N`: scripted IMU motion mode for boards with an IMU model (0 at rest, 1 the 30 s handling script)
     pub imu_motion: Option<u32>,
     pub max_insns: u64, pub max_seconds: Option<f64>, pub script: Option<String>, pub serial: Option<String>,
+    pub web_compatible: Vec<String>,
     pub console: Option<String>, pub console_prefix: bool, pub realtime: bool, pub web_port: Option<u16>, pub web_dir: Option<String>, pub no_reboot: bool,
     pub i2s_tone: Vec<String>,
     pub mic_wav: Vec<String>,
@@ -205,6 +207,7 @@ pub fn parse(args: &[String], default_chip: &str) -> Opts {
             "--console-prefix" => o.console_prefix = true,
             "--realtime" => o.realtime = true,
             "--web" => o.web_port = Some(next().parse().expect("port")),
+            "--web-compatible" => o.web_compatible.push(next()),
             "--web-dir" => o.web_dir = Some(next()),
             "--pcap" => o.pcap = Some(next()),
             "--no-reboot" => o.no_reboot = true,
@@ -460,6 +463,9 @@ fn setup_coproc(o: &Opts, spec: &cosim::CoprocSpec) -> esp32c6::Machine {
     m
 }
 
+mod profiles;
+use profiles::configure_profiles;
+
 fn setup_s3(o: &Opts) -> esp32s3::Machine {
     let size_error = o.cam_size.as_deref().and_then(|s| camera::size(s).err());
     for (message, invalid) in [
@@ -491,6 +497,9 @@ fn setup_s3(o: &Opts) -> esp32s3::Machine {
     };
     let flash_mb = o.flash_mb.unwrap_or(defaults.0);
     let psram_mb = o.psram_mb.unwrap_or(defaults.1);
+    if o.web_port.is_some() && esp32s3::board::profile::lookup(m.bus.board.name()).is_some() {
+        configure_profiles(&mut m, o, flash_mb, psram_mb);
+    }
     if flash_mb != 8 { m.bus.set_flash_size(flash_mb << 20); }
     if psram_mb != 2 { m.bus.set_psram_size(psram_mb << 20).unwrap(); }
     if o.flash_octal { m.bus.set_flash_octal(true); }
@@ -777,7 +786,7 @@ fn run<S: Soc>(mut m: Machine<S>, o: &Opts) {
         cmds
     });
     let t0 = std::time::Instant::now();
-    m.web_restart = !o.no_reboot;
+    m.web_restart = !o.no_reboot && (m.web_profiles.is_none() || matches!(boot.as_str(), "rom" | "app"));
     let (reboot, app) = (!o.no_reboot && boot == "rom", boot == "app");
     let (insns, ended) = match cmds { Some(cmds) => run_usb_host(&mut m, &cmds, o.max_insns, reboot, app), None => (o.max_insns, None) };
     let stop = match ended {

@@ -46,3 +46,7 @@ Add board-specific defaults in the S3 launcher's flash_mb and psram_mb fallback 
 [Upstream v0.4.0](https://github.com/mikroverk/esp32sim/tree/v0.4.0) resolves to commit 357b0e542dfe97d4c62ec4a15c01c4969164448c. A recursive file comparison excluding .git found no differences with the local source tree. This does not establish provenance of the installed binary. The local Rust 1.90 compiler rejected atomic_try_update in the NAT transport. All four standalone DcsPanel tests passed using rustc --edition 2021 --test on the panel module. These tests cover controller behavior only.
 
 With isolated Rust 1.100.1, `cargo test --locked --offline -p esp-soc --lib` passed all 204 tests including the four panel tests with local sockets available. The restricted sandbox run had 16 failures. Doxygen 1.9.1 generated target/doxygen/index.html from the repository root using `doxygen Doxyfile`.
+
+## Browser verification
+
+The [M4 browser checks](m4.md) use the native server and independent diagnostics. The public workspace passed 1,073 release tests, including the default Atech14 configuration, rejected profile changes and a guest flash marker retained across two resets. Matching memory and a declared target are required for switching. A successful reboot does not establish product firmware compatibility.

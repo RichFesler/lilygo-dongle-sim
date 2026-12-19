@@ -14,12 +14,14 @@ pub struct HardwareProfile {
 
 #[derive(Debug, Clone, Copy)]
 pub enum Wiring {
+    Atech14,
     TDongleS3(DonglePins),
 }
 
 impl HardwareProfile {
     pub fn make_board(&self) -> Board {
         match self.wiring {
+            Wiring::Atech14 => Box::new(super::Atech14::new()),
             Wiring::TDongleS3(pins) => Box::new(TDongleS3::new(self.key, pins)),
         }
     }
@@ -27,6 +29,10 @@ impl HardwareProfile {
 
 /// Source and revision caveat in docs/assessment.md. Memory sizes are provisional.
 pub static PROFILES: &[HardwareProfile] = &[
+    HardwareProfile {
+        key: "atech14", model: "Atech14", revision: "upstream",
+        flash_mb: 8, psram_mb: 2, wiring: Wiring::Atech14,
+    },
     HardwareProfile {
         key: "t-dongle-s3", model: "LilyGO T-Dongle-S3", revision: "unverified",
         flash_mb: 16, psram_mb: 0,
