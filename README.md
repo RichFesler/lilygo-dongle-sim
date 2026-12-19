@@ -70,13 +70,19 @@ F=/path/to/your/build
 
 The browser selector lists only these [LilyGO profiles](docs/hardware.md). Atech14 remains available through the CLI. Add `--web-compatible KEY` only for additional boards your firmware supports. Switching restarts the guest and retains its current flash and NVS in memory. Stopping the process discards in-memory writes.
 
-### Peripheral support in M4.1
+### Native peripheral support
 
 - **Interactive** — All three profiles support BOOT press, hold and release, APA102 color and brightness, and serial output. The two LCD models also support four display orientations and backlight PWM.
 - **Pin assignments only** — The TF slot has no simulated card. QWIIC has no attached sensor. The Plus exposes microphone and IR pins without microphone samples or infrared transmission.
-- **Outside this release** — The optional ATECC508A security chip and antenna behavior are unmodeled. Product networking and BLE compatibility remain unverified.
+- **Outside this release** — The optional ATECC508A security chip and antenna behavior are unmodeled. BLE compatibility remains unverified.
 
 See the [peripheral support table](docs/hardware.md#peripheral-support-in-m41) for test boundaries and GPIO details.
+
+### Optional legacy TFT adapter
+
+Selecting `--board t-dongle-s3` uses native LilyGO GPIO assignments by default. Add `--atech14-tft` only for simulation binaries compiled for the Atech14 display pins. Omit `--web-compatible` in this mode. BOOT and serial output remain available. Brightness is fixed, and the adapter reserves GPIO40 for display data/command selection, disabling APA102 output.
+
+M5 verified Wi-Fi association, clock synchronization, HTTPS and forwarded HTTP with prebuilt simulation images. See the [wiring comparison, forwarding fixes and test limits](docs/m5.md). The network fixes apply independently of the display adapter.
 
 ## Optional PNG diagnostics and regression tests
 

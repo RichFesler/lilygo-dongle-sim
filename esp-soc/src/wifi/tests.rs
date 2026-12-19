@@ -976,3 +976,20 @@ fn station_link_counts_relayed_frames_a_leaving_station_drops() {
     assert_eq!((link.relay_lost(), link.tx_dropped()), (1, 0));
     assert!(link.report().contains("1 relayed frames lost as the station had left"), "{}", link.report());
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn forwarded_short_frames_respect_ring_recycling_and_management_pacing() {
+    let mut link = link_with_queue(&[(0, 0x08), (1, 0x50), (2, 0x08)]);
+    let mut net = crate::net::VirtualNet::new(false);
+    let mut nat = crate::nat::Nat::new(false);
+    nat.hostfwd = 1;
+    net.nat = Some(nat);
+    link.net = Some(net);
+    assert_eq!(link.next_rx(1000, false).unwrap()[0], 0x08);
+    assert!(link.next_rx(1010, false).is_none());
+    assert!(link.next_rx(1100, true).is_none());
+    assert_eq!(link.next_rx(1100, false).unwrap()[0], 0x50);
+    assert!(link.next_rx(1200, false).is_none());
+    assert!(link.next_rx(1100 + RX_GAP_US, false).is_some());
+}

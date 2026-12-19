@@ -55,6 +55,11 @@ pub static PROFILES: &[HardwareProfile] = &[
     },
 ];
 
+/// Opt-in display adapter, never advertised as a hardware revision.
+pub fn legacy_tft_board() -> Board {
+    Box::new(TDongleS3::new("t-dongle-s3", PINS, true, false).with_atech14_tft())
+}
+
 pub fn lookup(key: &str) -> Option<&'static HardwareProfile> {
     PROFILES.iter().find(|p| p.key == key)
 }

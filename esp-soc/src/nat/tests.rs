@@ -799,3 +799,25 @@ fn hostfwd_counts_a_guest_rst_to_the_forwarded_syn_as_refused() {
     assert!(out.is_empty());
     assert_eq!((nat.tcp_refused, nat.tcp_accepted), (1, 0));
 }
+
+#[test]
+fn forwarded_response_ack_reflects_immediate_and_blocked_writes() {
+    let mock = Mock::default();
+    let mut nat = mock.nat();
+    let mut c = flow();
+    c.inbound = true;
+    c.dst_ip = REMOTE;
+    c.state = FlowState::Connected(1);
+    nat.tcp.push(c);
+    let reply = guest_tcp(&mut nat, segment(200, 100, ACK | PSH, b"one"), 1);
+    assert_eq!((reply.len(), window_of(&reply[0]), ack_of(&reply[0])), (1, WINDOW, 203));
+    assert!(nat.poll(2).is_empty(), "no redundant window update");
+    mock.s().write_room = Some(1);
+    let reply = guest_tcp(&mut nat, segment(203, 100, ACK | PSH, b"two"), 3);
+    assert_eq!((window_of(&reply[0]), ack_of(&reply[0])), (WINDOW - 2, 206));
+    mock.s().write_room = None;
+    let update = nat.poll(4);
+    assert_eq!(window_of(&update[0]), WINDOW);
+    assert_eq!(mock.s().written[&1], b"onetwo");
+    assert_eq!(nat.bytes_to_host, 6);
+}

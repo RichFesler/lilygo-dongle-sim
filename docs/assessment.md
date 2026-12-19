@@ -50,3 +50,7 @@ With isolated Rust 1.100.1, `cargo test --locked --offline -p esp-soc --lib` pas
 ## Browser verification
 
 The [M4 browser checks](m4.md) use the native server and independent diagnostics. The public workspace passed 1,074 release tests, including the default Atech14 configuration, rejected profile changes and a guest flash marker retained across two resets. Matching flash capacity and a declared [LilyGO target](hardware.md) are required for switching. A successful reboot does not establish product firmware compatibility.
+
+## Firmware integration
+
+The [M5 comparison](m5.md) verified the prebuilt simulation images using an explicit legacy display adapter. Native GPIO assignments remain the default. Passing these guest tests does not validate production wiring, BLE or persistent storage.

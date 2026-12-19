@@ -541,6 +541,7 @@ pub struct StationLink {
     eth_rx: Vec<Vec<u8>>,
     /// when the last frame went into the receive ring
     last_rx_us: u64,
+    forwarded_airtime_us: Option<u64>,
     /// the descriptor that frame went into, 0 before the first one
     last_rx_desc: u32,
     /// when the network last read the host's sockets
@@ -757,7 +758,7 @@ impl StationLink {
     }
 
     /// True while the last received frame's airtime lasts: no frame is due, whatever the ring holds.
-    pub fn in_rx_gap(&self, now_us: u64) -> bool { now_us.wrapping_sub(self.last_rx_us) < RX_GAP_US }
+    pub fn in_rx_gap(&self, now_us: u64) -> bool { now_us.wrapping_sub(self.last_rx_us) < self.forwarded_airtime_us.unwrap_or(RX_GAP_US) }
 
     /// True when `next_rx` has nothing to deliver at `now_us`, whatever the ring holds: within the
     /// airtime gap, or with the access point idle (`VirtualAp::idle_at`) and nothing from the
@@ -822,6 +823,12 @@ impl StationLink {
         due.sort_by_key(|(_, a)| (is_beacon(&a.frame), a.at_us));
         let (_, first) = due.remove(0);
         for (i, a) in due { self.aps[i].queue.push(a); }
+        // Short frames on forwarded links must not queue behind a full-size
+        // airtime slot per ACK. Estimate 24 Mbit/s plus preamble and spacing,
+        // retaining the existing descriptor recycling guard and upper bound.
+        self.forwarded_airtime_us = self.net.as_ref().and_then(|net| net.nat.as_ref())
+            .filter(|nat| nat.hostfwd != 0 && !self.relay && first.frame.first().is_some_and(|fc| fc & 0x0c == 0x08))
+            .map(|_| (40 + (first.frame.len() as u64).div_ceil(3)).min(RX_GAP_US));
         self.last_rx_us = now_us;
         Some(first.frame)
     }

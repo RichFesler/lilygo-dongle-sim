@@ -7,7 +7,7 @@
 - [x] M3. Verify [APA102 and BOOT](docs/m3.md), WebSocket state, long presses, held reset, UART download SYNC and flash recovery.
 - [x] M4. Exercise the [native browser view](docs/m4.md), including backlight, profile restart, power, reconnect and input cancellation.
 - [x] M4.1. Expand the [LilyGO selector](docs/hardware.md) to standard, screenless and Plus S3 boards. Preserve Atech14 in the CLI. Lead with interactive firmware development and keep PNG capture available for diagnostics and regression tests.
-- [ ] M5. Compare authorized firmware copies with the surrogate for rendering, Wi-Fi, HTTPS, NTP and forwarded HTTP. Record checksums and redacted results.
+- [x] M5. Compare [authorized firmware copies](docs/m5.md) with the surrogate for rendering, Wi-Fi, HTTPS, NTP and forwarded HTTP. Record checksums and redacted results.
 - [ ] M6. Test flash lifetime, NVS, provisioning and OTA on disposable images. Document unsupported paths.
 - [ ] M7. Deferred Bluetooth LE assessment. Inventory product requirements and upstream S3 support, then evaluate advertising, scanning, GATT, pairing and provisioning gaps before selecting implementation scope.
 

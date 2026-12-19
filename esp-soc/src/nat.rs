@@ -439,6 +439,20 @@ impl Nat {
         if c.handshake_pending() { return Vec::new(); }
         if !data.is_empty() || flags & FIN != 0 {
             c.accept(seq, data, flags & FIN != 0);
+            // Forwarded sockets are already open. Drain before advertising the window
+            // so a successful write needs one ACK instead of two radio frames.
+            if c.inbound && !c.to_host.is_empty() {
+                if let FlowState::Connected(id) = c.state {
+                    let transport = &mut *self.transport;
+                    match flush_pending(&mut FlowWriter { transport, id }, &mut c.to_host) {
+                        Ok(n) => self.bytes_to_host += n as u64,
+                        Err(_) => {
+                            c.release(transport, FlowState::Closed, true);
+                            return vec![c.segment(RST | ACK, &[], c.our_seq)];
+                        }
+                    }
+                }
+            }
             return vec![c.segment(ACK, &[], c.our_seq)];
         }
         Vec::new()

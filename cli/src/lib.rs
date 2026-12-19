@@ -37,6 +37,7 @@ fn help(chip: &str, code: i32) -> ! {
     eprintln!("  --tft-png F, --wav F  save the display / the audio at the end of the run");
     eprintln!("  --mic-wav [PORT:]F    play a 16-bit PCM WAV once into I2S RX (default controller 0), resampled");
     eprintln!("  --web-compatible KEY  declare another S3 profile compatible with this firmware (repeatable)");
+    eprintln!("  --atech14-tft         legacy display wiring and viewport on t-dongle-s3 (no PWM or APA102)");
     eprintln!("  --web PORT            serve the board UI at http://127.0.0.1:PORT/ in real time");
     eprintln!("  --elf F               symbols for logs, traces and profiles (repeatable)");
     eprintln!("  --trace-fn PREFIX, --break PC, --watch ADDR, --peek ADDR,N, --profile, --vcd F, --debug AREAS, --no-jit");
@@ -130,6 +131,7 @@ pub struct Opts {
     /// `--imu-motion N`: scripted IMU motion mode for boards with an IMU model (0 at rest, 1 the 30 s handling script)
     pub imu_motion: Option<u32>,
     pub max_insns: u64, pub max_seconds: Option<f64>, pub script: Option<String>, pub serial: Option<String>,
+    pub atech14_tft: bool,
     pub web_compatible: Vec<String>,
     pub console: Option<String>, pub console_prefix: bool, pub realtime: bool, pub web_port: Option<u16>, pub web_dir: Option<String>, pub no_reboot: bool,
     pub i2s_tone: Vec<String>,
@@ -179,6 +181,7 @@ pub fn parse(args: &[String], default_chip: &str) -> Opts {
             "--reset-cause" => o.reset_cause = Some(hex(&next(), "reset-cause")),
             "--efuse-regs" => o.efuse_regs = Some(next()),
             "--regs-init" => o.regs_init = Some(next()),
+            "--atech14-tft" => o.atech14_tft = true,
             "--board" => o.board = next(),
             "--spi2-timing" => o.spi2_timing = true,
             "--measured-te" => o.measured_te = true,
@@ -299,6 +302,9 @@ fn find_rom(name: &str) -> Option<PathBuf> { esp_soc::rom::find(name) }
 pub fn run_cli(default_chip: &str) {
     let args: Vec<String> = std::env::args().collect();
     let mut o = parse(&args, default_chip);
+    if o.atech14_tft && (!matches!(o.chip.as_str(), "s3" | "esp32s3") || o.board != "t-dongle-s3" || !o.web_compatible.is_empty()) {
+        usage_error("--atech14-tft requires --board t-dongle-s3 without profile switching");
+    }
     if o.cam_stream.is_some() != o.cam_size.is_some() { usage_error("--cam-stream and --cam-size must be supplied together"); }
     validate_timing(&o).unwrap_or_else(|e| usage_error(&e));
     if o.approximate_cache { cache_config().unwrap_or_else(|e| usage_error(&e)); }
@@ -475,7 +481,12 @@ fn setup_s3(o: &Opts) -> esp32s3::Machine {
         if invalid { usage_error(message); }
     }
     let mut m = esp32s3::machine(o.mac.unwrap_or([0x44, 0x1b, 0xf6, 0x75, 0xdc, 0xe0]));
-    m.bus.board = esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!("unknown board '{}' (atech14, t-dongle-s3, t-dongle-s3-no-lcd, t-dongle-s3-plus, waveshare-cam, waveshare-lcd4b, waveshare-amoled18-v2, stopwatch, none)", o.board); std::process::exit(2) });
+    m.bus.board = if o.atech14_tft {
+        eprintln!("[emu] legacy Atech14 TFT adapter enabled (fixed brightness, APA102 unavailable)");
+        esp32s3::board::profile::legacy_tft_board()
+    } else {
+        esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!("unknown board '{}' (atech14, t-dongle-s3, t-dongle-s3-no-lcd, t-dongle-s3-plus, waveshare-cam, waveshare-lcd4b, waveshare-amoled18-v2, stopwatch, none)", o.board); std::process::exit(2) })
+    };
     if o.measured_te {
         assert_eq!(m.bus.board.name(), "waveshare-amoled18-v2", "--measured-te requires the AMOLED V2 board");
         m.bus.board = Box::new(esp32s3::board::WaveshareAmoled18V2::with_measured_te());

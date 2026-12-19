@@ -30,3 +30,7 @@ Work only in this fork. Leave external firmware projects and existing ESP32Sim i
 
 Keep web/ self-contained. Follow docs/m4.md to verify both diagnostics, reconnect, input cancellation and mobile sizing. Use native panel pixels and effective LED colors. Gate GPIO input on the connected board identity.
 Keep Atech14 in the emulator and out of the LilyGO selector. Require manufacturer evidence for new profiles and distinguish optional peripherals from simulated functions in docs/hardware.md.
+
+## Firmware integration
+
+Keep legacy TFT wiring opt-in. Test native pins independently and retain the Atech14 baseline. Run external firmware checks from disposable copies, keep local launchers and evidence outside the public tree, and record only redacted outcomes. See docs/m5.md.

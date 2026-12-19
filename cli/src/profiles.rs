@@ -17,6 +17,7 @@ pub(super) fn configure_profiles(m: &mut esp32s3::Machine, o: &Opts, flash: usiz
     let mut allowed = o.web_compatible.clone();
     allowed.push(m.bus.board.name().to_string());
     let items = PROFILES.iter().filter_map(|p| {
+        if o.atech14_tft && p.key != o.board { return None; }
         let Wiring::TDongleS3 { lcd, .. } = p.wiring else { return None };
         Some(format!(r#"{{"key":"{}","model":"{}","lcd":{}}}"#, p.key, esp_soc::web::json_escape(p.model), lcd))
     }).collect::<Vec<_>>().join(",");

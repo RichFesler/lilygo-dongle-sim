@@ -14,3 +14,7 @@ The source distribution includes the Rust workspace, unit tests, the device-spec
 - Espressif publishes [esp-rom-elfs](https://github.com/espressif/esp-rom-elfs) under Apache 2.0. The included download script verifies pinned checksums locally. No mask ROM image is in the public history.
 - The upstream [firmware inventory](https://github.com/mikroverk/esp32sim/blob/v0.4.0/web/wasm/fw/README.md) identifies different licenses and corresponding-source requirements across examples. The simulator's MIT notice alone does not establish redistribution rights for all linked binaries. Upstream firmware and imported graphic assets were excluded wherever independent clearance was incomplete.
 - Review each public commit and annotated tag, including authorship metadata, file paths and all blobs. Scan for secrets and private host configuration. Review scanner matches in context. Check PNG contents and provenance against the diagnostic output. Do not publish full-history branches, private fixtures or tool reports.
+
+## M5 publication scope
+
+The legacy display adapter and forwarding fixes use synthetic test inputs in the public tree. The [compatibility report](m5.md) summarizes observations from private runs. The distribution excludes the local integration launcher, application images, device identifiers, guest screenshots, network traces, credentials and private checksums.

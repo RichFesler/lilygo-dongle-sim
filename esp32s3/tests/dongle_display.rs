@@ -103,3 +103,38 @@ fn software_spi_clocks_msb_first() {
     }
     assert_eq!(b.display().unwrap().2[0],0x1234);
 }
+
+#[test]
+fn legacy_tft_adapter_matches_surrogate_without_remapping_native_gpio() {
+    let mut legacy = esp32s3::board::profile::legacy_tft_board();
+    let mut reference = esp32s3::board::make_board("atech14").unwrap();
+    let native = esp32s3::board::make_board("t-dongle-s3").unwrap();
+    assert_eq!(legacy.name(), native.name());
+    assert_eq!(legacy.named_pin("tft_mosi"), Some(1));
+    assert_eq!(native.named_pin("tft_mosi"), Some(3));
+    assert_eq!(legacy.named_pin("backlight"), None);
+    assert_eq!(legacy.named_pin("tft_reset"), None);
+    assert_eq!(legacy.named_pin("led_data"), None);
+    assert_eq!(legacy.boot_button(), Some((0, false)));
+    for board in [&mut legacy, &mut reference] {
+        let mut byte = |dc: bool, value: u8| {
+            board.gpio_output_at(0, &[(41, false), (40, dc)], !0, 0);
+            for bit in (0..8).rev() {
+                board.gpio_output_at(0, &[(1, value & (1 << bit) != 0), (2, true), (2, false)], !0, 0);
+            }
+            board.gpio_output_at(0, &[(41, true)], !0, 0);
+        };
+        byte(false, 0x11);
+        byte(false, 0x29);
+        byte(false, 0x36);
+        byte(true, 0x60);
+        for (op, data) in [(0x2a, [0, 1, 0, 2]), (0x2b, [0, 26, 0, 26]), (0x2c, [0xf8, 0, 7, 0xe0])] {
+            byte(false, op);
+            for v in data { byte(true, v); }
+        }
+    }
+    legacy.advance_inputs_with_clock(0, &|_| Some((1000.0, 65535)));
+    let pixels = legacy.display().unwrap().2;
+    assert_eq!(&pixels[..2], &[0xf800, 0x07e0]);
+    assert_eq!(pixels, reference.display().unwrap().2);
+}

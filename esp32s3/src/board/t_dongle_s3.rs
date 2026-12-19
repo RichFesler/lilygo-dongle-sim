@@ -1,5 +1,5 @@
 //! LilyGO T-Dongle-S3. Fixed landscape glass, ST7735 and active-low backlight.
-use super::{apa102::Apa102, BoardModel};
+use super::{atech14, apa102::Apa102, BoardModel};
 use esp_soc::board::SpiPins;
 use esp_soc::devices::{DcsPanel, SpiBitBang};
 
@@ -18,6 +18,7 @@ pub struct TDongleS3 {
     pins: DonglePins,
     lcd: bool,
     plus: bool,
+    legacy_tft: bool,
     led: Apa102,
     boot_down: bool,
     panel: DcsPanel,
@@ -30,9 +31,22 @@ pub struct TDongleS3 {
 
 impl TDongleS3 {
     pub(super) fn new(key: &'static str, pins: DonglePins, lcd: bool, plus: bool) -> Self {
-        Self { key, pins, lcd, plus, led: Apa102::default(), boot_down: false, panel: DcsPanel::st7735(),
+        Self { key, pins, lcd, plus, legacy_tft: false, led: Apa102::default(), boot_down: false, panel: DcsPanel::st7735(),
             spi: SpiBitBang::new(pins.tft_sclk, pins.tft_mosi, pins.tft_cs),
             reset: false, gpio_light: 0, pwm_light: None, version: 0 }
+    }
+
+    /// Legacy simulation images bit-bang an Atech14 LCD without reset or PWM.
+    /// GPIO40 is D/C in this mode, so it cannot also carry APA102 data.
+    pub(super) fn with_atech14_tft(mut self) -> Self {
+        self.legacy_tft = true;
+        self.pins.tft_sclk = atech14::PIN_TFT_SCLK;
+        self.pins.tft_mosi = atech14::PIN_TFT_MOSI;
+        self.pins.tft_dc = atech14::PIN_TFT_DC;
+        self.pins.tft_cs = atech14::PIN_TFT_CS;
+        self.spi = SpiBitBang::new(self.pins.tft_sclk, self.pins.tft_mosi, self.pins.tft_cs);
+        self.gpio_light = u16::MAX;
+        self
     }
 
     fn light(&self) -> u16 { self.pwm_light.unwrap_or(self.gpio_light) }
@@ -46,6 +60,7 @@ impl TDongleS3 {
 
     fn frame(&self) -> Vec<u16> {
         let p = &self.panel;
+        if self.legacy_tft { return atech14::tft_frame_160x80(p); }
         let light = u32::from(self.light());
         let mut pixels = vec![0; WIDTH * HEIGHT];
         if self.reset || !p.on || p.sleeping || light == 0 { return pixels; }
@@ -74,15 +89,15 @@ impl BoardModel for TDongleS3 {
     fn host_gpio_input(&mut self, pin: u8, high: bool) {
         if pin == self.pins.boot { self.boot_down = !high; }
     }
-    fn leds(&self) -> Option<(&[[u8; 3]], u64)> { Some((&self.led.effective, self.led.updates)) }
-    fn apa102(&self) -> Option<([u8; 3], u8)> { Some((self.led.rgb, self.led.brightness)) }
+    fn leds(&self) -> Option<(&[[u8; 3]], u64)> { (!self.legacy_tft).then_some((&self.led.effective, self.led.updates)) }
+    fn apa102(&self) -> Option<([u8; 3], u8)> { (!self.legacy_tft).then_some((self.led.rgb, self.led.brightness)) }
     fn uses_spi_pins(&self) -> bool { true }
     fn spi_transfer_pins(&mut self, _: u8, routes: SpiPins, tx: &[u8], n: usize) -> Vec<u8> {
         let p = self.pins;
         if self.lcd && routes.sclk & (1 << p.tft_sclk) != 0 && routes.mosi & (1 << p.tft_mosi) != 0 && routes.cs & (1 << p.tft_cs) != 0 {
             for &b in tx { self.byte(b); }
         }
-        if routes.sclk & (1 << p.led_clock) != 0 && routes.mosi & (1 << p.led_data) != 0 {
+        if !self.legacy_tft && routes.sclk & (1 << p.led_clock) != 0 && routes.mosi & (1 << p.led_data) != 0 {
             self.led.spi(tx);
         }
         vec![0xff; n]
@@ -91,6 +106,11 @@ impl BoardModel for TDongleS3 {
     fn gpio_changes(&mut self, changes: &[(u8, bool)]) {
         for &(pin, high) in changes {
             let p = self.pins;
+            if self.legacy_tft {
+                if pin == p.tft_dc { self.panel.dc = high; }
+                else if let Some(b) = self.spi.pin(pin, high) { self.byte(b); }
+                continue;
+            }
             if pin == p.led_data { self.led.data(high); }
             if pin == p.led_clock { self.led.clock(high); }
             if !self.lcd { continue; }
@@ -115,6 +135,7 @@ impl BoardModel for TDongleS3 {
     }
 
     fn gpio_output_at(&mut self, _: u64, changes: &[(u8, bool)], enabled: u64, output: u64) {
+        if self.legacy_tft { return self.gpio_changes(changes); }
         // Enabling an already-low output produces no edge. Treat undriven
         // active-low controls as released, including when a driver detaches.
         let p = self.pins;
@@ -132,7 +153,7 @@ impl BoardModel for TDongleS3 {
     }
 
     fn advance_inputs_with_clock(&mut self, _: u64, clock: &dyn Fn(u8) -> Option<(f64, u32)>) {
-        if !self.lcd { return; }
+        if !self.lcd || self.legacy_tft { return; }
         let old = self.light();
         self.pwm_light = clock(self.pins.backlight).map(|(_, duty)| u16::MAX - duty.min(65535) as u16);
         if self.light() != old { self.version = self.version.wrapping_add(1); }
@@ -153,12 +174,16 @@ impl BoardModel for TDongleS3 {
         let p = &self.panel;
         let screen = if self.lcd { format!("[emu] ST7735 pixels={} madctl={:#04x} on={} inverted={} resets={} light={}/65535",
                 p.pixels_written, p.madctl, p.on, p.inverted, p.resets, self.light()) } else { "[emu] No LCD".into() };
+        if self.legacy_tft { return screen + " (legacy Atech14 viewport)"; }
         screen + &format!("\n[emu] APA102 rgb={:?} brightness={}/31 effective={:?} updates={} BOOT={}",
                 self.led.rgb, self.led.brightness, self.led.effective[0], self.led.updates,
                 if self.boot_down { "pressed" } else { "released" })
     }
     fn named_pin(&self, name: &str) -> Option<u8> {
         let p = self.pins;
+        if self.legacy_tft && matches!(name, "led_data" | "led_clock" | "backlight" | "tft_reset") {
+            return None;
+        }
         Some(match name {
             "boot" => p.boot, "led_clock" => p.led_clock, "led_data" => p.led_data,
             "sd_clk" => 12, "sd_cmd" => 16, "sd_d0" => 14, "sd_d1" => 17,

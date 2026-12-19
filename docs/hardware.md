@@ -24,7 +24,7 @@ All three have one dual-core Xtensa LX7 SoC, 512 KiB internal SRAM, quad SPI fla
 | Plus microphone and IR | Pin assignments only | Inspect PDM clock/data and IR TX GPIO activity. No acoustic input, microphone sample stream or optical IR link is provided by the profile. |
 | Plus security option | Unmodeled | The optional ATECC508A has no simulated I²C responses or key storage. |
 | Flash and PSRAM | In-process memory | Inspect selected capacities and retain flash across supported restarts. PSRAM is volatile. Guest writes do not persist across process exits. |
-| Wireless | Upstream networking available | The profiles do not simulate RF propagation or antenna differences. M4.1 makes no product-level Wi-Fi or BLE compatibility claim. |
+| Wireless | Upstream networking available | The profiles do not simulate RF propagation or antenna differences. See [M5 network checks](m5.md) for the tested simulation images. BLE remains unverified. |
 
 The [browser controls](m4.md) exercise guest firmware. In particular, the demo rotates the display on BOOT because its firmware handles GPIO0. Other applications may respond differently.
 
