@@ -19,7 +19,7 @@ The smallest native change is a new S3 board module plus one factory entry. Incl
 
 Start with the native process and an isolated `--web-dir` served via `--web`. Reuse the WebSocket display stream, ring message with one LED, and `{"t":"btn","pin":0,"v":1}` for press, 0 for release. Release on pointer cancellation and focus loss. Check disconnect recovery. Add explicit backlight telemetry only if the UI needs to distinguish a black frame from an unlit panel. A standalone WASM build would require separate review of `wasm/src/lib.rs`, the web board selectors and memory presets.
 
-Keep the guest Wi-Fi stack, virtual AP, NAT, DNS, SNTP and TCP forwarding unchanged. Compare identical copied firmware and sanitized network settings in separate runs. Record association, DHCP, time sync, a certificate-validated HTTPS request and an HTTP response via loopback `--hostfwd`. The emulator UI port and forwarded guest HTTP port must differ. Existing example application success is user-reported. No runtime parity claim yet.
+Keep the guest Wi-Fi stack, virtual AP, NAT, DNS, SNTP and TCP forwarding unchanged. Compare identical copied firmware and sanitized network settings in separate runs. Record association, DHCP, time sync, a certificate-validated HTTPS request and an HTTP response via loopback `--hostfwd`. The emulator UI port and forwarded guest HTTP port must differ. Previous application compatibility was reported by the developer. No runtime parity claim yet.
 
 ## Storage investigation
 

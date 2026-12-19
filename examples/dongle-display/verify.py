@@ -44,7 +44,7 @@ def verify(path, q, light):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin", default=ROOT/"target/release/esp32sim")
+    parser.add_argument("--bin", default=ROOT/"target/release/lilygo-dongle-sim")
     parser.add_argument("--capture", action="store_true", help="refresh verified orientation screenshots")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:

@@ -1,5 +1,54 @@
 # LilyGO Dongle Sim
 
-Unofficial project, independent of LilyGO and Espressif Systems. This is the sanitized M2 source baseline based on [mikroverk/esp32sim v0.4.0](https://github.com/mikroverk/esp32sim/tree/v0.4.0) by Joakim Eriksson, Alice and Mattia Fiumara. See LICENSE and esp-periph/LICENSE-ADC.
+Run ESP32-S3 firmware for a LilyGO T-Dongle-S3 on a desktop and capture the ST7735 display as a PNG. The native Rust emulator models a 160 × 80 display, four orientations, active-low backlight PWM on GPIO38 and the released BOOT input. The provisional hardware profile uses 16 MiB flash and no PSRAM.
 
-Build with `cargo build --locked --release --bin esp32sim`. Select `--board t-dongle-s3`. The public source baseline omits imported firmware, ROMs, historical dumps, UI artwork and tests dependent on those files. The executable was renamed in M2.1.
+**Unofficial project.** LilyGO Dongle Sim is independent of LilyGO and Espressif Systems. Neither company sponsors, endorses or maintains this project.
+
+![Diagnostic firmware running in factory landscape orientation](docs/evidence/dongle-m2/rotation-0.png)
+
+## Build
+
+Use current stable Rust with Cargo. The verified toolchain was Rust 1.100.1 on Linux x86-64. Run these commands from a terminal.
+
+```sh
+git clone https://github.com/RichFesler/lilygo-dongle-sim.git
+cd lilygo-dongle-sim
+cargo build --release --locked --bin lilygo-dongle-sim
+./target/release/lilygo-dongle-sim --version
+./target/release/lilygo-dongle-sim --help
+```
+
+The executable retains upstream chip and board defaults. Pass `--board t-dongle-s3` to select the dongle. Omitting it selects Atech14. Use `--flash-mb` and `--psram-mb` to override either memory size.
+
+## Boot the display diagnostic
+
+Install PlatformIO Core. Provide a local ESP32-S3 ROM directory through `ESP32SIM_ROM_DIR` or use the included download script, which verifies the Espressif archive and file hashes. The script requires curl and a SHA-256 utility.
+
+```sh
+tools/fetch-rom-elfs.sh roms
+export ESP32SIM_ROM_DIR="$PWD/roms"
+pio run -d examples/dongle-display
+F=examples/dongle-display/.pio/build/dongle
+./target/release/lilygo-dongle-sim --board t-dongle-s3 --boot rom \
+  --bootloader "$F/bootloader.bin" --ptable "$F/partitions.bin" \
+  --app "$F/firmware.bin" --max-seconds 1 --console uart0 \
+  --tft-png target/display.png --no-dump
+```
+
+Use your own bootloader, partition table and application in the same command for a compatible firmware layout. Run only firmware you trust. The simulator supports host networking.
+
+## Verify
+
+```sh
+cargo test --locked --workspace
+python3 examples/dongle-display/verify.py
+doxygen Doxyfile
+```
+
+The Python verifier needs ImageMagick's `convert`, the built firmware and ROM directory. It checks four rotations, intermediate brightness, darkness, restoration and reset. Doxygen generates `target/doxygen/index.html`.
+
+See the [hardware assessment](docs/assessment.md), [memory profile](docs/m1.md), [display captures](docs/m2.md), [roadmap](ROADMAP.md) and [publication notes](docs/publication.md). APA102 behavior, interactive BOOT controls and a dedicated device GUI are deferred.
+
+## License and attribution
+
+Based on [mikroverk/esp32sim v0.4.0](https://github.com/mikroverk/esp32sim/tree/v0.4.0) by Joakim Eriksson, Alice, Mattia Fiumara and [contributors](https://github.com/mikroverk/esp32sim/graphs/contributors). The [MIT license](LICENSE) and upstream copyright notice remain intact. Espressif ADC calibration data retains its [Apache 2.0 terms](esp-periph/LICENSE-ADC). Third-party firmware and hardware references retain their respective licenses.

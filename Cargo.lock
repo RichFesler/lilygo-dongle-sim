@@ -83,21 +83,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "esp32sim"
-version = "0.4.0"
-dependencies = [
- "emu-core",
- "esp-periph",
- "esp-soc",
- "esp32",
- "esp32c3",
- "esp32c6",
- "esp32p4",
- "esp32s3",
- "esp32s31",
-]
-
-[[package]]
 name = "esp32sim-wasm"
 version = "0.4.0"
 dependencies = [
@@ -121,6 +106,21 @@ dependencies = [
  "esp-soc",
  "esp32s3",
  "xtensa-lx7",
+]
+
+[[package]]
+name = "lilygo-dongle-sim"
+version = "0.4.0"
+dependencies = [
+ "emu-core",
+ "esp-periph",
+ "esp-soc",
+ "esp32",
+ "esp32c3",
+ "esp32c6",
+ "esp32p4",
+ "esp32s3",
+ "esp32s31",
 ]
 
 [[package]]
