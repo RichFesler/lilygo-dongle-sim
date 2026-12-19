@@ -1,5 +1,10 @@
-//! LilyGO T-Dongle-S3. M1 exposes wiring and the released BOOT input.
+//! LilyGO T-Dongle-S3. Fixed landscape glass, ST7735 and active-low backlight.
 use super::BoardModel;
+use esp_soc::board::SpiPins;
+use esp_soc::devices::{DcsPanel, SpiBitBang};
+
+const WIDTH: usize = 160;
+const HEIGHT: usize = 80;
 
 #[derive(Debug, Clone, Copy)]
 pub struct DonglePins {
@@ -11,15 +16,122 @@ pub struct DonglePins {
 pub struct TDongleS3 {
     key: &'static str,
     pins: DonglePins,
+    panel: DcsPanel,
+    spi: SpiBitBang,
+    reset: bool,
+    gpio_light: u16,
+    pwm_light: Option<u16>,
+    version: u64,
 }
 
 impl TDongleS3 {
-    pub(super) fn new(key: &'static str, pins: DonglePins) -> Self { Self { key, pins } }
+    pub(super) fn new(key: &'static str, pins: DonglePins) -> Self {
+        Self { key, pins, panel: DcsPanel::st7735(),
+            spi: SpiBitBang::new(pins.tft_sclk, pins.tft_mosi, pins.tft_cs),
+            reset: false, gpio_light: 0, pwm_light: None, version: 0 }
+    }
+
+    fn light(&self) -> u16 { self.pwm_light.unwrap_or(self.gpio_light) }
+
+    fn byte(&mut self, b: u8) {
+        if self.reset { return; }
+        self.panel.byte(b);
+        // The panel's own pixel count resets and misses non-pixel state changes.
+        self.version = self.version.wrapping_add(1);
+    }
+
+    fn frame(&self) -> Vec<u16> {
+        let p = &self.panel;
+        let light = u32::from(self.light());
+        let mut pixels = vec![0; WIDTH * HEIGHT];
+        if self.reset || !p.on || p.sleeping || light == 0 { return pixels; }
+        // Factory landscape MADCTL MY|MV|BGR. Axis changes already happened
+        // on write. Glass spans GRAM cols 26..106 and rows 1..161.
+        let scale = |v: u16| ((u32::from(v) * light + 32767) / 65535) as u16;
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let mut c = p.gram[(WIDTH - x) * p.cols + 26 + y];
+                // This module needs INVON and BGR for standard RGB565 colours.
+                if !p.inverted { c = !c; }
+                if p.madctl & 8 == 0 { c = (c << 11) | (c & 0x07e0) | (c >> 11); }
+                pixels[y * WIDTH + x] = if light == 65535 { c } else {
+                    (scale(c >> 11) << 11) | (scale((c >> 5) & 63) << 5) | scale(c & 31)
+                };
+            }
+        }
+        pixels
+    }
 }
 
 impl BoardModel for TDongleS3 {
     fn name(&self) -> &'static str { self.key }
     fn input_levels(&self) -> Vec<(u8, bool)> { vec![(self.pins.boot, true)] }
+    fn uses_spi_pins(&self) -> bool { true }
+    fn spi_transfer_pins(&mut self, _: u8, routes: SpiPins, tx: &[u8], n: usize) -> Vec<u8> {
+        let p = self.pins;
+        if routes.sclk & (1 << p.tft_sclk) != 0 && routes.mosi & (1 << p.tft_mosi) != 0 && routes.cs & (1 << p.tft_cs) != 0 {
+            for &b in tx { self.byte(b); }
+        }
+        vec![0xff; n]
+    }
+
+    fn gpio_changes(&mut self, changes: &[(u8, bool)]) {
+        for &(pin, high) in changes {
+            let p = self.pins;
+            if pin == p.tft_dc { self.panel.dc = high; }
+            if pin == p.tft_reset {
+                if self.reset != high { continue; }
+                self.reset = !high;
+                if self.reset {
+                    self.panel.reset();
+                    self.spi.pin(p.tft_cs, true);
+                    self.version = self.version.wrapping_add(1);
+                }
+            }
+            if pin == p.backlight {
+                let level = if high { 0 } else { u16::MAX };
+                if level == self.gpio_light { continue; }
+                self.gpio_light = level;
+                self.version = self.version.wrapping_add(1);
+            }
+            if let Some(b) = self.spi.pin(pin, high) { self.byte(b); }
+        }
+    }
+
+    fn gpio_output_at(&mut self, _: u64, changes: &[(u8, bool)], enabled: u64, output: u64) {
+        // Enabling an already-low output produces no edge. Treat undriven
+        // active-low controls as released, including when a driver detaches.
+        let p = self.pins;
+        let high = |pin: u8| (output | !enabled) & (1u64 << pin) != 0;
+        self.gpio_changes(&[(p.tft_reset, high(p.tft_reset)), (p.backlight, high(p.backlight)),
+            (p.tft_cs, self.reset || high(p.tft_cs))]);
+        for &(pin, level) in changes {
+            if pin != p.tft_reset && pin != p.backlight && pin != p.tft_cs {
+                self.gpio_changes(&[(pin, level)]);
+            }
+        }
+    }
+
+    fn advance_inputs_with_clock(&mut self, _: u64, clock: &dyn Fn(u8) -> Option<(f64, u32)>) {
+        let old = self.light();
+        self.pwm_light = clock(self.pins.backlight).map(|(_, duty)| u16::MAX - duty.min(65535) as u16);
+        if self.light() != old { self.version = self.version.wrapping_add(1); }
+    }
+
+    fn display(&self) -> Option<(u32, u32, Vec<u16>, u64)> {
+        Some((WIDTH as u32, HEIGHT as u32, self.frame(), self.version))
+    }
+    fn display_version(&self) -> u64 { self.version }
+    fn display_frames(&self) -> u64 { self.panel.frames }
+    fn display_quiet_push(&self) -> bool { true }
+    fn gram(&self) -> Option<(Vec<u16>, usize, usize)> {
+        Some((self.panel.gram.clone(), self.panel.cols, self.panel.rows))
+    }
+    fn report(&self) -> String {
+        let p = &self.panel;
+        format!("[emu] ST7735 pixels={} madctl={:#04x} on={} inverted={} resets={} light={}/65535",
+                p.pixels_written, p.madctl, p.on, p.inverted, p.resets, self.light())
+    }
     fn named_pin(&self, name: &str) -> Option<u8> {
         let p = self.pins;
         Some(match name {

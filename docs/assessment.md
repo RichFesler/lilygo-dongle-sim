@@ -1,5 +1,7 @@
 # LilyGO Dongle Sim technical assessment
 
+See [M2 display diagnostics](m2.md) for the ST7735, PWM checks and captures.
+
 See [M1 hardware profiles and native boot](m1.md) for the implemented profile and verification procedure. The assessment below records the original design.
 
 The smallest native change is a new S3 board module plus one factory entry. Include CLI help and error text for discoverability. Keep Atech14 as the default. The dedicated browser view and durable storage can ship independently.
