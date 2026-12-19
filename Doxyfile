@@ -1,0 +1,7 @@
+PROJECT_NAME = LilyGO Dongle Sim
+OUTPUT_DIRECTORY = target
+HTML_OUTPUT = doxygen
+INPUT = docs/assessment.md docs/m1.md ROADMAP.md
+USE_MDFILE_AS_MAINPAGE = docs/assessment.md
+GENERATE_LATEX = NO
+QUIET = YES
