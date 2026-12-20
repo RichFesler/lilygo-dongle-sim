@@ -12,3 +12,7 @@ roms/
 *.pfx
 *.pcap
 *.pcapng
+# Per-instance flash snapshots can contain private NVS data.
+*.lgs
+*.lgs.tmp
+flash.lock

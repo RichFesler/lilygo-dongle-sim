@@ -11,6 +11,7 @@ pub mod cooja;
 /// The P4 and its ESP32-C6 co-processor in lock-step (`esp32p4::coproc`), as the CLI's `--coproc` runs them.
 pub use esp32p4::coproc as cosim;
 mod camera;
+mod storage;
 
 fn usage(chip: &str) -> ! { help(chip, 2) }
 
@@ -25,6 +26,8 @@ fn help(chip: &str, code: i32) -> ! {
     eprintln!("  --board NAME          board model (S3: atech14, t-dongle-s3, t-dongle-s3-no-lcd, t-dongle-s3-plus, waveshare-lcd4b, waveshare-amoled18-v2, waveshare-cam, none;");
     eprintln!("                        C6: waveshare-c6-lcd147, none; P4: waveshare-p4-lcd35, none; S31: mosaico, none;");
     eprintln!("                        classic: ttgo-tdisplay, cyd, ulanzi-tc001, esp32dev, none)");
+    eprintln!("  --flash-store DIR --instance NAME   persistent S3 flash, image inputs seed an empty device only");
+    eprintln!("  --factory-reset | --erase-flash     offline: clear NVS only or erase the entire selected device");
     eprintln!("  --flash-mb N, --psram-mb N   memory sizes (S3 default 8 / 2, T-Dongle S3 16 / 0, Plus 16 / 8, C3, C6 and classic 4 / 0, P4 16 / 0, S31 2, mosaico 16 / 16)");
     eprintln!("  --max-seconds S       stop after S emulated seconds (always give one: the run returns)");
     eprintln!("  --console usb|uart0|both|none   which consoles to print (uart0 shows the ROM and bootloader)");
@@ -111,6 +114,8 @@ pub struct Opts {
     pub approximate_cache: bool,
     pub chip: String,
     pub rom: Option<PathBuf>, pub bootloader: Option<String>, pub ptable: Option<String>, pub app: Option<String>, pub elfs: Vec<String>,
+    /// Host storage and offline maintenance options. Disabled by default.
+    pub storage: storage::Options,
     pub flash_image: Option<String>, pub flash_at: Vec<String>, pub boot: Option<String>, pub flash_mb: Option<usize>, pub psram_mb: Option<usize>,
     /// `--flash-octal`: an octal SPI flash (ESP32-S3-WROOM-2)
     pub flash_octal: bool,
@@ -164,6 +169,14 @@ pub fn parse(args: &[String], default_chip: &str) -> Opts {
             "--ptable" => o.ptable = Some(next()),
             "--app" => o.app = Some(next()),
             "--elf" => o.elfs.push(next()),
+            "--flash-store" => {
+                if o.storage.root.replace(next().into()).is_some() { usage_error("duplicate --flash-store"); }
+            }
+            "--instance" => {
+                if o.storage.instance.replace(next()).is_some() { usage_error("duplicate --instance"); }
+            }
+            "--factory-reset" => o.storage.reset = true,
+            "--erase-flash" => o.storage.erase = true,
             "--flash-image" => o.flash_image = Some(next()),
             "--flash-at" => o.flash_at.push(next()),
             "--boot" => o.boot = Some(next()),
@@ -308,6 +321,9 @@ pub fn run_cli(default_chip: &str) {
     if o.cam_stream.is_some() != o.cam_size.is_some() { usage_error("--cam-stream and --cam-size must be supplied together"); }
     validate_timing(&o).unwrap_or_else(|e| usage_error(&e));
     if o.approximate_cache { cache_config().unwrap_or_else(|e| usage_error(&e)); }
+    if o.storage.enabled() {
+        return storage::run(o).unwrap_or_else(|e| usage_error(&format!("flash store: {e}")));
+    }
     if o.cooja { return run_cooja(&mut o); }
     if o.coproc.is_some() { return run_cosim(&o); }
     match o.chip.as_str() {
@@ -766,7 +782,12 @@ fn set_imu_motion(board: &mut dyn esp_soc::BoardModel, o: &Opts) {
 }
 
 /// Everything after the chip is set up: images, boot, observers, the run, the reports.
-fn run<S: Soc>(mut m: Machine<S>, o: &Opts) {
+fn run<S: Soc>(m: Machine<S>, o: &Opts) {
+    run_session(m, o, |_| {});
+}
+
+/// Finish at a stopped machine boundary, before optional reporting and exports.
+fn run_session<S: Soc>(mut m: Machine<S>, o: &Opts, finish: impl FnOnce(&Machine<S>)) {
     let approximate = o.approximate_timing.then(|| {
         let mut config = esp32s3::ApproximateTimingConfig::default();
         if o.approximate_cache && o.approximate_memory.is_none() {
@@ -805,6 +826,7 @@ fn run<S: Soc>(mut m: Machine<S>, o: &Opts) {
         None => run_with_reboots(&mut m, insns, reboot, app),
     };
     let dt = t0.elapsed().as_secs_f64();
+    finish(&m);
     report(&mut m, o, stop, dt);
     let pending = m.bus.ble_pending_commands();
     if pending != 0 { eprintln!("[ble] {pending} command(s) still pending at end of run"); }

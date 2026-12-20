@@ -103,6 +103,8 @@ pub struct Machine<S: Soc> {
     pub irq_hist: Vec<[u64; 32]>,
     pub script: Script,
     pub max_cycles: u64,
+    /// Optional host cancellation flag. Checked between rounds and during web power-off.
+    pub shutdown: Option<&'static std::sync::atomic::AtomicBool>,
     pub console: Console,
     /// live web UI
     pub web: Option<WebServer>,
@@ -171,7 +173,7 @@ impl<S: Soc> Machine<S> {
             dbg: Debug { stop_on_unimplemented: true, stop_after_exceptions: u64::MAX },
             observers: Vec::new(), probes: Wants::NONE, prev_irq: vec![0; S::CORES],
             exceptions: 0, interrupts: 0, irq_hist: vec![[0; 32]; S::CORES],
-            script: Script { events: Vec::new(), pos: 0, log: true, knob_next: 0, uart0_seen: Vec::new(), wait_mark: None }, max_cycles: u64::MAX,
+            script: Script { events: Vec::new(), pos: 0, log: true, knob_next: 0, uart0_seen: Vec::new(), wait_mark: None }, max_cycles: u64::MAX, shutdown: None,
             console: Console { all: Vec::new(), usb: Vec::new(), uart0: Vec::new(), mask: 3, prefix: false, capture: false },
             camera_input: None, net_tap: None, web: None, ws: WebState { boot: WebBoot::default(), last_push_cycles: 0, push_interval: 0, audio_sent: 0, ring_updates: 0, grid_updates: Vec::new(), px_pending: 0, px_sent: 0, px_deferred: false, cam_pushed: u64::MAX, cam_sent: false },
             rt: Realtime { enabled: false, wall_start: None, last_check: 0, behind: 0.0, resyncs: 0, speed: None, speed_mark: None, log: false, log_last: None, log_insns: (0, 0) },
@@ -1093,6 +1095,10 @@ impl<S: Soc> Machine<S> {
 
     #[inline]
     fn after_round_rest(&mut self) -> bool {
+        if self.shutdown_requested() {
+            self.max_cycles = 0;
+            return true;
+        }
         let stopped = self.apply_script_events();
         // EX170: the cached interval filters the common not-yet-due round without the board call and
         // division; a due round re-derives it from the board before deciding, as before.
@@ -1101,6 +1107,10 @@ impl<S: Soc> Machine<S> {
         if self.web.is_some() && self.bus.cycles().wrapping_sub(self.ws.last_push_cycles) >= self.ws.push_interval { self.web_push_due(); }
         if self.rt.enabled && self.bus.cycles().wrapping_sub(self.rt.last_check) >= 1 << 16 { self.rt_pace(); }
         stopped
+    }
+
+    fn shutdown_requested(&self) -> bool {
+        self.shutdown.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
     }
 
     /// EX168 s4: the due branch of the display push, out of line (EX170 semantics: re-derive the

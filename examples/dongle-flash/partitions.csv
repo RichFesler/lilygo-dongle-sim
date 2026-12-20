@@ -1,0 +1,7 @@
+# @file partitions.csv
+# @brief Synthetic NVS and a disposable sector at the end of the chip.
+# Name, Type, SubType, Offset, Size
+nvs, data, nvs, 0x9000, 0x6000
+factory, app, factory, 0x10000, 0x200000
+coredump, data, coredump, 0x210000, 0x10000
+probe, data, 0x40, 0xfff000, 0x1000

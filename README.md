@@ -68,7 +68,7 @@ F=/path/to/your/build
 | T-Dongle-S3 without LCD | `t-dongle-s3-no-lcd` | 16 MiB | None | None |
 | T-Dongle-S3 Plus | `t-dongle-s3-plus` | 16 MiB | 8 MiB | ST7735 |
 
-The browser selector lists only these [LilyGO profiles](docs/hardware.md). Atech14 remains available through the CLI. Add `--web-compatible KEY` only for additional boards your firmware supports. Switching restarts the guest and retains its current flash and NVS in memory. Stopping the process discards in-memory writes.
+The browser selector lists only these [LilyGO profiles](docs/hardware.md). Atech14 remains available through the CLI. Add `--web-compatible KEY` only for additional boards your firmware supports. Switching restarts the guest and retains its current flash and NVS in memory. By default, stopping the process discards in-memory writes.
 
 ### Native peripheral support
 
@@ -96,6 +96,16 @@ F=examples/dongle-display/.pio/build/dongle
   --app "$F/firmware.bin" --max-seconds 1 --console uart0 \
   --tft-png target/display.png --no-dump
 ```
+
+## Persistent flash and NVS
+
+For one S3 device, add `--flash-store "$HOME/.local/share/lilygo-sim" --instance bench`
+to the firmware command without profile switching. Firmware images seed a new
+or erased instance. Subsequent launches resume its entire flash. Stop with
+a time limit or Ctrl+C on Unix. Keep snapshots private because they include NVS.
+
+See [M6.1 storage](docs/m6-1.md) for offline NVS reset, full flash erase,
+shutdown guarantees and the independent firmware diagnostic.
 
 ## Verify
 

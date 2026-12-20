@@ -174,7 +174,7 @@ impl<S: Soc> Machine<S> {
         self.poll_controls();
         // Stop simulated time and CPU execution together. Keep the native server
         // available for a new tab to power the machine back on.
-        while self.web_off {
+        while self.web_off && !self.shutdown_requested() {
             std::thread::sleep(std::time::Duration::from_millis(25));
             self.poll_controls();
         }

@@ -21,9 +21,15 @@ Start with the native process and an isolated `--web-dir` served via `--web`. Re
 
 Keep the guest Wi-Fi stack, virtual AP, NAT, DNS, SNTP and TCP forwarding unchanged. Compare identical copied firmware and sanitized network settings in separate runs. Record association, DHCP, time sync, a certificate-validated HTTPS request and an HTTP response via loopback `--hostfwd`. The emulator UI port and forwarded guest HTTP port must differ. Previous application compatibility was reported by the developer. No runtime parity claim yet.
 
-## Storage investigation
+## M6.1 storage assessment
 
-Separate flash within one process from persistence across launches. Trace `--flash-image` loading and guest erase/program operations. No general save-on-exit option was evident in CLI parsing. Use a disposable image with a known partition table. Write a synthetic NVS key, verify after reset and again after process restart, then test erase and re-provisioning. Determine whether provisioning uses station mode, SoftAP or BLE before claiming transport support. For OTA use ROM boot, two app slots and otadata. Verify slot selection after update, interrupted writes and rollback with a rollback-enabled bootloader. If persistence is missing, design opt-in per-device atomic snapshots that never overwrite source images. Keep credentials and flash dumps out of Git.
+The [persistent flash diagnostic](m6-1.md) exercised the standard S3 ROM,
+Arduino Preferences and the final word of a 16 MiB chip in separate processes.
+The SPI1 regression covered all bytes of each supported snapshot size.
+A forced process kill retained the previous checkpoint. Offline reset cleared
+NVS while preserving every other byte. Flash wear, physical power loss,
+encrypted flash and hardware provisioning remain unverified. OTA is deferred
+to M6.2.
 
 ## Hardware evidence and launch defaults
 
