@@ -28,8 +28,18 @@ Arduino Preferences and the final word of a 16 MiB chip in separate processes.
 The SPI1 regression covered all bytes of each supported snapshot size.
 A forced process kill retained the previous checkpoint. Offline reset cleared
 NVS while preserving every other byte. Flash wear, physical power loss,
-encrypted flash and hardware provisioning remain unverified. OTA is deferred
-to M6.2.
+encrypted flash and hardware provisioning remain unverified.
+
+## M6.2 OTA assessment
+
+The [OTA diagnostic](m6-2.md) runs guest Arduino Update and ESP-IDF
+esp_https_ota with the S3 ROM and second-stage bootloader. Firmware
+selection, trial confirmation and rollback use the two on-flash OTA
+records. The native NAT can route a selected gateway port to a local
+test server. Interrupted and corrupt downloads left the confirmed slot
+selected. Both failed self-test and reset before confirmation returned
+to that slot. The guest recovered its synthetic configuration on restart.
+Physical power loss, secure boot and anti-rollback eFuses remain unverified.
 
 ## Hardware evidence and launch defaults
 

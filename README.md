@@ -107,6 +107,18 @@ a time limit or Ctrl+C on Unix. Keep snapshots private because they include NVS.
 See [M6.1 storage](docs/m6-1.md) for offline NVS reset, full flash erase,
 shutdown guarantees and the independent firmware diagnostic.
 
+## OTA updates and rollback
+
+Use `--boot rom` with a rollback-enabled bootloader, an OTA partition table
+and a [persistent device](docs/m6-1.md). The guest selects and validates
+each update. The simulator can route one TCP port on the guest gateway to a
+local test server with `--net nat,loopback=PORT`. Use only trusted firmware.
+
+Run `python3 examples/dongle-ota/verify.py` to build the independent
+[Arduino and ESP-IDF diagnostic](docs/m6-2.md). It uses disposable devices,
+a temporary certificate authority and loopback HTTP and HTTPS servers.
+Keep real credentials and snapshots outside the web root.
+
 ## Verify
 
 Run the [browser interaction suite](docs/m4.md#reproduce-the-browser-checks) to check live device controls and profile changes. The optional Python regression test below uses the display diagnostic built in the preceding section.

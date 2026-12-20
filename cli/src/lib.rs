@@ -35,6 +35,7 @@ fn help(chip: &str, code: i32) -> ! {
     eprintln!("  --wifi ssid=…,psk=…   a virtual access point with DHCP, DNS, NTP and NAT to the host network");
     eprintln!("  --wifi-sta ssid=…,psk=…   a virtual station that joins the guest's own access point (classic ESP32)");
     eprintln!("  --pcap F              write the station's Ethernet frames (both ways) to pcap F (needs --wifi or --wifi-sta)");
+    eprintln!("  --net nat,loopback=PORT  route guest TCP 10.0.2.2:PORT to host 127.0.0.1:PORT (trusted guests only)");
     eprintln!("  --hostfwd tcp:H:HP-G:GP  publish a guest TCP port on the host (repeatable; needs --wifi)");
     eprintln!("  --script F            host actions at emulated times (button presses, touches, serial input, stop)");
     eprintln!("  --tft-png F, --wav F  save the display / the audio at the end of the run");
@@ -581,6 +582,7 @@ fn fault_label(f: &cosim::Fault) -> String {
     }
 }
 
+/// `--net nat,loopback=PORT` routes one gateway TCP port to a host fixture.
 /// `--wifi` and `--net MODE[,epoch=UNIX_SECONDS]`: the access point, and the NAT for `nat` (or
 /// `user`); `epoch` fixes the virtual network's clock (its SNTP answers) at power-on.
 /// Each `--wifi` spec is one joinable access point; the first one's `epoch` (or `--net`'s) is the
@@ -588,10 +590,15 @@ fn fault_label(f: &cosim::Fault) -> String {
 fn wifi_config(specs: &[String], net: &str, net_log: bool, hostfwd: &[String]) -> (Vec<esp_soc::wifi::ApConfig>, Option<esp_soc::nat::Nat>) {
     let mut cfgs = esp_soc::wifi::ApConfig::parse_all(specs).unwrap_or_else(|e| { eprintln!("--wifi: {e}"); std::process::exit(2) });
     let (mode, opts) = net.split_once(',').unwrap_or((net, ""));
+    let mut loopback = None;
     for kv in opts.split(',').filter(|kv| !kv.is_empty()) {
         match kv.split_once('=') {
             Some(("epoch", v)) => cfgs[0].epoch_s = Some(esp_soc::net::parse_epoch(v).unwrap_or_else(|e| usage_error(&format!("--net: {e}")))),
-            _ => usage_error(&format!("--net: unknown option {kv:?} (epoch=UNIX_SECONDS)")),
+            Some(("loopback", v)) if matches!(mode, "nat" | "user") && loopback.is_none() => {
+                loopback = Some(v.parse::<u16>().ok().filter(|&p| p != 0)
+                    .unwrap_or_else(|| usage_error("--net loopback requires a TCP port from 1 to 65535")));
+            }
+            _ => usage_error(&format!("--net: invalid option {kv:?} (epoch=UNIX_SECONDS or nat,loopback=PORT)")),
         }
     }
     let nat = mode == "nat" || mode == "user";
@@ -601,6 +608,7 @@ fn wifi_config(specs: &[String], net: &str, net_log: bool, hostfwd: &[String]) -
     // `--hostfwd` listens on the host sockets, so the NAT takes a `StdTransport` that already listens.
     let nat = nat.then(|| {
         let mut transport = esp_soc::nat::StdTransport::new();
+        transport.set_loopback_port(loopback);
         let r = esp_soc::nat::NatTransport::resolver(&transport);
         eprintln!("[emu] NAT to the host network enabled (DNS via {}.{}.{}.{})", r[0], r[1], r[2], r[3]);
         for spec in hostfwd {

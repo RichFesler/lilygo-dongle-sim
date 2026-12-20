@@ -230,3 +230,14 @@ fn websocket_origin_accepts_matching_forwarded_loopback_host() {
     }
     assert!(!local_origin("GET /ws HTTP/1.1\r\nHost: localhost:9000\r\nOrigin: http://localhost:9001\r\n\r\n", 8080));
 }
+
+#[test]
+fn never_serve_flash_snapshots_or_staging_files() {
+    let root = StaticRoot::new();
+    for name in ["flash.lgs", "FLASH.LGS.TMP", "flash.lock"] {
+        std::fs::write(root.0.join("public").join(name), b"partial").unwrap();
+        assert_eq!(static_file(&root.public(), &format!("/{name}")), None);
+    }
+    std::fs::write(root.0.join("public/backup.bin"), b"LGS3F001private").unwrap();
+    assert_eq!(static_file(&root.public(), "/backup.bin"), None);
+}

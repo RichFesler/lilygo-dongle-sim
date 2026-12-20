@@ -52,6 +52,7 @@ pub struct StdTransport {
     tcp: HashMap<FlowId, StdTcp>,
     udp: HashMap<FlowId, UdpSocket>,
     forwards: Vec<HostFwd>,
+    loopback: Option<u16>,
     next: FlowId,
     resolver: [u8; 4],
 }
@@ -61,7 +62,20 @@ impl Default for StdTransport {
 }
 
 impl StdTransport {
-    pub fn new() -> Self { Self { tcp: HashMap::new(), udp: HashMap::new(), forwards: Vec::new(), next: 0, resolver: host_resolver() } }
+    pub fn new() -> Self { Self { tcp: HashMap::new(), udp: HashMap::new(), forwards: Vec::new(), loopback: None, next: 0, resolver: host_resolver() } }
+
+    /// Route one guest gateway TCP port to the same port on host loopback.
+    /// Only enable for trusted guests and a deliberately selected host service.
+    pub fn set_loopback_port(&mut self, port: Option<u16>) {
+        self.loopback = port;
+    }
+
+    fn destination(&self, mut dst: SocketAddrV4) -> SocketAddrV4 {
+        if self.loopback == Some(dst.port()) && dst.ip().octets() == super::GATEWAY_IP {
+            dst.set_ip(Ipv4Addr::LOCALHOST);
+        }
+        dst
+    }
 
     /// Bind one host TCP port; its connections reach the NAT through `tcp_accept`, which delivers
     /// each as a SYN to `spec.guest_ip:guest_port`.
@@ -104,7 +118,7 @@ impl StdTransport {
 
 impl NatTransport for StdTransport {
     fn tcp_connect(&mut self, dst: SocketAddrV4) -> Option<FlowId> {
-        let pending = connect(SocketAddr::V4(dst))?;
+        let pending = connect(SocketAddr::V4(self.destination(dst)))?;
         let id = self.id();
         self.tcp.insert(id, StdTcp::Connecting(pending));
         Some(id)
@@ -183,4 +197,17 @@ fn host_resolver() -> [u8; 4] {
         }
     }
     [1, 1, 1, 1]
+}
+
+#[test]
+fn gateway_route_is_opt_in_and_port_specific() {
+    let mut transport = StdTransport::new();
+    let gateway = SocketAddrV4::new(super::GATEWAY_IP.into(), 18080);
+    assert_eq!(transport.destination(gateway), gateway);
+    transport.set_loopback_port(Some(18080));
+    assert_eq!(transport.destination(gateway), SocketAddrV4::new(Ipv4Addr::LOCALHOST, 18080));
+    for other in ["10.0.2.2:80", "10.0.2.3:18080"] {
+        let addr = other.parse().unwrap();
+        assert_eq!(transport.destination(addr), addr);
+    }
 }

@@ -9,7 +9,7 @@
 - [x] M4.1. Expand the [LilyGO selector](docs/hardware.md) to standard, screenless and Plus S3 boards. Preserve Atech14 in the CLI. Lead with interactive firmware development and keep PNG capture available for diagnostics and regression tests.
 - [x] M5. Compare [authorized firmware copies](docs/m5.md) with the surrogate for rendering, Wi-Fi, HTTPS, NTP and forwarded HTTP. Record checksums and redacted results.
 - [x] M6.1. [Persistent S3 flash and NVS](docs/m6-1.md), per-instance isolation, clean shutdown, factory reset, flash erase and independent diagnostics.
-- [ ] M6.2. Test OTA on disposable images. Document boot selection, rollback and unsupported paths. Provisioning remains a separate integration check.
+- [x] M6.2. [OTA updates and rollback](docs/m6-2.md) with native guest APIs, HTTP and HTTPS, persistent boot selection and failure recovery. Provisioning remains a separate integration check.
 - [ ] M7. Deferred Bluetooth LE assessment. Inventory product requirements and upstream S3 support, then evaluate advertising, scanning, GATT, pairing and provisioning gaps before selecting implementation scope.
 
 Keep the working installation intact throughout. Compatibility evidence is required before considering any migration.

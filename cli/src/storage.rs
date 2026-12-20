@@ -77,11 +77,24 @@ impl Store {
         if !dir.symlink_metadata()?.is_dir() {
             return Err(invalid("instance must be a real directory"));
         }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if dir.symlink_metadata()?.mode() & 0o077 != 0 {
+                return Err(invalid("instance directory must be private (chmod 700)"));
+            }
+        }
+        let lock_path = dir.join("flash.lock");
+        if let Ok(meta) = lock_path.symlink_metadata() {
+            if !meta.is_file() {
+                return Err(invalid("lock must be a regular file"));
+            }
+        }
         let lock = OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(false)
-            .open(dir.join("flash.lock"))?;
+            .open(lock_path)?;
         lock.try_lock()
             .map_err(|e| io::Error::other(format!("cannot lock instance: {e}")))?;
         Ok(Self { dir, _lock: lock })
@@ -95,6 +108,13 @@ impl Store {
         };
         if !meta.is_file() || meta.len() != flash.len() as u64 + 12 {
             return Err(invalid("invalid snapshot or flash capacity mismatch"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if meta.mode() & 0o077 != 0 || meta.nlink() != 1 {
+                return Err(invalid("snapshot must be private (chmod 600) with one link"));
+            }
         }
         let mut input = File::open(path)?;
         let mut header = [0; 12];
@@ -313,4 +333,24 @@ mod tests {
         drop(store);
         fs::remove_dir_all(root).unwrap();
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn reject_exposed_store_and_snapshot_aliases() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("lgs-mode-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let store = Store::open(&root, "test").unwrap();
+    store.save(b"test").unwrap();
+    let file = store.dir.join("flash.lgs");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(store.load(&mut [0; 4]).is_err());
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::hard_link(&file, root.join("alias")).unwrap();
+    assert!(store.load(&mut [0; 4]).is_err());
+    fs::set_permissions(&store.dir, fs::Permissions::from_mode(0o755)).unwrap();
+    drop(store);
+    assert!(Store::open(&root, "test").is_err());
+    fs::remove_dir_all(root).unwrap();
 }
