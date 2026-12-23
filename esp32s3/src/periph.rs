@@ -403,12 +403,20 @@ impl DeviceSet for Peripherals {
     fn block_name(block: u32) -> &'static str { Peripherals::block_name(block) }
     fn misc(&self) -> &Misc { &self.misc }
     fn misc_mut(&mut self) -> &mut Misc { &mut self.misc }
-    /// The three registers whose value depends on another device.
-    fn pre_access(&mut self, block: u32, _off: u32, write: bool) {
+    /// The peripheral accesses whose effect depends on live device state or reset history.
+    fn pre_access(&mut self, block: u32, off: u32, write: bool) {
         match block {
             0xc2 if !write => self.intmatrix.status = self.source_status(),   // INTERRUPT_*_STATUS reads the live sources
             0x35 => self.wifi.now_cycles = self.clock.cycles(),               // TSF timestamps
             0x08 => self.rtc.now_cycles = self.clock.cycles(),                // SENS ADC samples analog sources at this time
+            // APB_CTRL/SYSCON WIFI_RST_EN (+0x018) SYSTEM_WIFIMAC_RST (bit 2): `periph_module_reset`
+            // asserts and clears the bit with two read-modify-writes. Because `pre_access` runs before
+            // the write updates `misc.generic`, reset on the clearing write that still finds bit 2 set.
+            0x26 if write && off == 0x18
+                && self.misc.generic.get(&0x26).is_some_and(|s| s.read(0x18) & (1 << 2) != 0) =>
+            {
+                self.wifi.reset_mac();
+            }
             _ => {}
         }
     }

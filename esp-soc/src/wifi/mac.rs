@@ -74,8 +74,7 @@ impl WifiMac {
     /// ring was in use before. Without this a restarted driver (esp-radio drops and re-creates the
     /// controller) never sees another frame: they go into the old, freed ring.
     ///
-    /// Only the C3 bus calls this. The S3 uses the same bit through esp-radio, but nothing here
-    /// exercises it, so it is not wired.
+    /// Both the C3 and S3 buses call this on their `WIFI_RST_EN` (+0x018) `MAC_RST` clearing write.
     pub fn reset_mac(&mut self) {
         self.rx_base = 0;
         self.rx_next = 0;

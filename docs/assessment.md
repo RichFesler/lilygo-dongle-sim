@@ -41,6 +41,17 @@ selected. Both failed self-test and reset before confirmation returned
 to that slot. The guest recovered its synthetic configuration on restart.
 Physical power loss, secure boot and anti-rollback eFuses remain unverified.
 
+## M6.3 Wi-Fi MAC reset assessment
+
+The [M6.3 MAC reset correction](m6-3.md) wires `APB_CTRL`/`SYSCON_WIFI_RST_EN_REG`
+(`0x60026018`) bit 2 (`SYSTEM_WIFIMAC_RST`) to `WifiMac::reset_mac()` on
+ESP32-S3, matching ESP32-C3's two-write read-modify-write behavior. Three new
+S3 regression tests failed before the fix and pass afterward, alongside the
+full workspace test suite and a 12-cycle recovery probe confirming clean RX ring
+resets with zero resets or bus faults. Whether an earlier non-resetting
+reconnection retry loop had the same root cause remains unconfirmed, and
+physical ESP32-S3 hardware validation remains pending.
+
 ## Hardware evidence and launch defaults
 
 Target the single ESP32-S3 with display. The [manufacturer guide](https://github.com/Xinyuan-LilyGO/T-Dongle-S3/blob/6fecd40f85932b16801742b4344a41e76c60a06b/docs/en/t-dongle-s3/REAMDE.MD) specifies 512 KB SRAM, 16 MB quad flash, no PSRAM and a 0.96-inch ST7735. It links the [QWIIC schematic](https://github.com/Xinyuan-LilyGO/T-Dongle-S3/blob/6fecd40f85932b16801742b4344a41e76c60a06b/schematic/T-Dongle-S3-QWIIC.pdf) with W25Q128. The [other schematic](https://github.com/Xinyuan-LilyGO/T-Dongle-S3/blob/6fecd40f85932b16801742b4344a41e76c60a06b/schematic/T-Dongle-S3.pdf) labels W25Q32. Confirm the actual product revision before hardware sign-off.

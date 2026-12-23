@@ -952,6 +952,119 @@ fn air_rx_base_write_does_not_rewind_a_running_list() {
     assert_eq!(bus.read32(first).unwrap() >> 30 & 1, 0, "descriptor 0 was not filled a second time");
 }
 
+#[test]
+fn mac_reset_makes_a_new_rx_ring_take_effect() {
+    let mut bus = wifi_bus_with_air_frames(&[0x44]);
+    let (first, second) = (FIRST_DESC, FIRST_DESC + 0x80);
+    arm_rx_desc(&mut bus, first, first + 0x200, second);
+    bus.write32(0x6003_3088, first & 0xf_ffff).unwrap();
+    assert_eq!(bus.read32(0x6003_308c).unwrap(), first & 0xf_ffff);
+
+    // Populate RX, link, and pending MAC state as an active driver does.
+    bus.periph.wifi.rx_next = second & 0xf_ffff;
+    bus.periph.wifi.rx_last = (first & 0xf_ffff) | (1 << 24);
+    bus.periph.wifi.rx_handover = true;
+    bus.periph.wifi.events = (1 << 14) | (1 << 24) | (1 << 7);
+    bus.periph.wifi.txq_complete = 0x3;
+    bus.periph.wifi.txq_error = 0x5;
+    bus.periph.wifi.tx_pending.push((0, first));
+    bus.periph.wifi.link.rx_delivered(first);
+
+    // Writing another bit while MAC_RST is clear must not reset the MAC.
+    bus.write32(0x6002_6018, 1 << 0).unwrap();
+    assert_eq!(bus.periph.wifi.rx_next, second & 0xf_ffff);
+
+    // S3 `wifi_reset_mac` -> `periph_module_reset(26)`: set MAC_RST (bit 2), read back, clear bit 2.
+    let rst = bus.read32(0x6002_6018).unwrap();
+    bus.write32(0x6002_6018, rst | (1 << 2)).unwrap();
+    let rst = bus.read32(0x6002_6018).unwrap();
+    assert_eq!(rst & (1 << 2), 1 << 2);
+    assert_eq!(bus.periph.wifi.rx_next, second & 0xf_ffff, "setting MAC_RST and reading it back must not reset yet");
+
+    bus.write32(0x6002_6018, rst & !(1 << 2)).unwrap();
+    assert_eq!(bus.periph.wifi.rx_base, 0);
+    assert_eq!(bus.periph.wifi.rx_next, 0);
+    assert_eq!(bus.periph.wifi.rx_last, 0);
+    assert!(!bus.periph.wifi.rx_handover);
+    assert_eq!(bus.periph.wifi.events, 0);
+    assert_eq!(bus.periph.wifi.txq_complete, 0);
+    assert_eq!(bus.periph.wifi.txq_error, 0);
+    assert!(bus.periph.wifi.tx_pending.is_empty());
+    assert_eq!(bus.periph.wifi.link.last_rx_desc(), 0);
+    assert_eq!(bus.read32(0x6002_6018).unwrap(), 1 << 0, "unrelated reset bits preserved");
+
+    // The next driver's ring base takes effect immediately.
+    arm_rx_desc(&mut bus, second, second + 0x200, 0);
+    bus.write32(0x6003_3088, second & 0xf_ffff).unwrap();
+    assert_eq!(bus.read32(0x6003_308c).unwrap(), second & 0xf_ffff);
+    wifi_air_round(&mut bus);
+    assert_eq!(bus.periph.wifi.link.rx_frames(), 2);
+    assert_eq!(bus.periph.wifi.rx_next, 0);
+    assert_eq!(bus.read8_unpriced(second + 0x200 + 48).unwrap_or(0), 0x44);
+}
+
+#[test]
+fn mac_reset_prevents_stale_rx_descriptor_reuse_after_ring_switch() {
+    // Reproduces the S3 recovery failure: after driver teardown, stale rx_next points into freed
+    // memory reused with bit 31 set and nonzero buf/next (here, FreeRTOS stack fill 0xa5a5a5xx).
+    // Without MAC_RST clearing rx_next/last_rx_desc, wifi_rx_deliver accepts the stale descriptor
+    // instead of restarting at the new BASE_RX_DSCR, corrupting memory and clearing rx_handover.
+    let mut bus = wifi_bus_with_air_frames(&[0x11, 0x22]);
+    let (first, stale, second) = (FIRST_DESC, FIRST_DESC + 0x40, FIRST_DESC + 0x100);
+    arm_rx_desc(&mut bus, first, first + 0x200, stale);
+    bus.write32(0x6003_3088, first & 0xf_ffff).unwrap();
+    wifi_air_round(&mut bus);
+    assert_eq!(bus.periph.wifi.rx_next, stale & 0xf_ffff);
+    assert_eq!(bus.periph.wifi.link.last_rx_desc(), first);
+
+    // Driver stops and frees the old ring; heap reuses `stale` with stack fill.
+    // Clear has_data on `first` so air delivery immediately attempts `rx_next` (not stalled by `last_rx_desc`).
+    let first_dw0 = bus.read32(first).unwrap();
+    bus.write32(first, first_dw0 & !(1 << 30)).unwrap();
+    bus.write32(stale, 0xa5a5_a500).unwrap();
+    bus.write32(stale + 4, 0xa5a5_a5a5).unwrap();
+    bus.write32(stale + 8, 0xa5a5_a5a5).unwrap();
+
+    // New driver resets MAC via APB_CTRL/SYSCON WIFI_RST_EN bit 2 (SYSTEM_WIFIMAC_RST).
+    let rst = bus.read32(0x6002_6018).unwrap();
+    bus.write32(0x6002_6018, rst | (1 << 2)).unwrap();
+    let rst = bus.read32(0x6002_6018).unwrap();
+    bus.write32(0x6002_6018, rst & !(1 << 2)).unwrap();
+
+    // New driver publishes its fresh ring and receives the next frame cleanly.
+    arm_rx_desc(&mut bus, second, second + 0x200, 0);
+    bus.write32(0x6003_3088, second & 0xf_ffff).unwrap();
+    wifi_air_round(&mut bus);
+    assert_eq!(bus.periph.wifi.link.rx_frames(), 2);
+    assert_eq!(bus.read8_unpriced(second + 0x200 + 48).unwrap_or(0), 0x22, "frame landed in new ring");
+    assert_eq!(bus.read32(stale).unwrap(), 0xa5a5_a500, "reused memory at stale pointer was not corrupted");
+    assert_eq!(bus.periph.wifi.rx_next, 0);
+    assert_eq!(bus.periph.wifi.link.last_rx_desc(), second);
+}
+
+#[test]
+fn mac_reset_clears_last_rx_desc_busy_stall() {
+    let mut bus = wifi_bus_with_air_frames(&[0x11, 0x22]);
+    let (first, second) = (FIRST_DESC, FIRST_DESC + 0x100);
+    arm_rx_desc(&mut bus, first, first + 0x200, 0);
+    bus.write32(0x6003_3088, first & 0xf_ffff).unwrap();
+    wifi_air_round(&mut bus);
+    assert_ne!(bus.read32(first).unwrap() & (1 << 30), 0, "old descriptor still has has_data");
+    assert_eq!(bus.periph.wifi.link.last_rx_desc(), first);
+
+    let rst = bus.read32(0x6002_6018).unwrap();
+    bus.write32(0x6002_6018, rst | (1 << 2)).unwrap();
+    let rst = bus.read32(0x6002_6018).unwrap();
+    bus.write32(0x6002_6018, rst & !(1 << 2)).unwrap();
+    assert_eq!(bus.periph.wifi.link.last_rx_desc(), 0);
+
+    arm_rx_desc(&mut bus, second, second + 0x200, 0);
+    bus.write32(0x6003_3088, second & 0xf_ffff).unwrap();
+    wifi_air_round(&mut bus);
+    assert_eq!(bus.periph.wifi.link.rx_frames(), 2, "new ring must not stall on freed last_rx_desc");
+    assert_eq!(bus.periph.wifi.link.last_rx_desc(), second);
+}
+
 fn read_flush(bus: &mut SocBus, cycles: u32) {
     bus.tick_budget = MAX_TICK_DEFER;
     bus.irq_dirty = false;
